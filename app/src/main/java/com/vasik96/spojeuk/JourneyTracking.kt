@@ -197,7 +197,8 @@ class JourneyTrackingService : Service() {
                 is TrackPhase.Riding -> phase.arrSec - nowSec < 300
                 is TrackPhase.Arrived -> true
             }
-            delay(if (soon) 10_000 else 20_000)
+            // nejpozději se změnou minuty na hodinách, ať odpočet "za X min" nezaostává
+            delay(minOf(if (soon) 10_000L else 20_000L, msToNextMinute(nowPrague())))
         }
         finish()
     }

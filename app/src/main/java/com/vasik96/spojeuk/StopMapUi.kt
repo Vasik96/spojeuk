@@ -50,7 +50,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /** Kolik hodin dopředu panel zastávky ukazuje odjezdy. */
@@ -141,9 +140,7 @@ private fun StopDeparturesSheet(
             }
         }
     }
-    val now by produceState(nowPrague(), stop.key) {
-        while (true) { delay(15.seconds); value = nowPrague() }
-    }
+    val now by rememberMinuteClock()
 
     val pickScope = androidx.compose.runtime.rememberCoroutineScope()
     InlineBottomSheet(onDismiss = onDismiss) { closeSheet ->
@@ -197,7 +194,7 @@ private fun StopDeparturesSheet(
 @Composable
 internal fun DepartureRow(d: StopDeparture, now: java.time.LocalDateTime, onClick: () -> Unit) {
     val at = d.day.atStartOfDay().plusSeconds(d.depSec.toLong())
-    val min = Duration.between(now, at).toMinutes()
+    val min = minutesUntil(now, at)
     val style = tripStyle(d.category, d.line, d.agency)
     Row(
         modifier = Modifier

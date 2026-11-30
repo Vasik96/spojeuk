@@ -502,12 +502,7 @@ internal fun SearchScreen(
         }
     }
 
-    val now by produceState(initialValue = nowPrague()) {
-        while (true) {
-            delay(30_000)
-            value = nowPrague()
-        }
-    }
+    val now by rememberMinuteClock()
 
     fun removeUsed(stop: Stop) {
         scope.launch { appState.forgetStop(stop.name) }
