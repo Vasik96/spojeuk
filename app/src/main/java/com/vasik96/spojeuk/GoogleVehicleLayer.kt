@@ -252,6 +252,8 @@ internal class GoogleVehicleLayer(private val context: Context) {
     private var mLate = IntArray(0)
     private var mKey = arrayOfNulls<String>(0)
     private var mLabel = arrayOfNulls<Bitmap>(0)         // nalezená bitmapa štítku (fáze 0), null = ještě není
+    /** Štítky z posledního snímku podle klíče vozu, jen po změně dávky (viz [updateVehicles]). */
+    private val prevLabelByKey = HashMap<String, Bitmap>()
 
     private fun ensureMeta(list: List<Pair<String, Vehicle>>) {
         if (list === metaSrc) return
@@ -282,7 +284,8 @@ internal class GoogleVehicleLayer(private val context: Context) {
      */
     private fun trackAppearances(list: List<Pair<String, Vehicle>>) {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (count == 0 || !fade.appeared) return
+        // count == 0 po zobrazení (výpadek serveru vyprázdnil mapu, filtr kategorií): vozy se objeví plynule, ne naráz
+        if (!fade.appeared) return
         appearByKey.entries.removeAll { now - it.value >= ITEM_FADE_MS }
         labelByKey.entries.removeAll { now - it.value >= ITEM_FADE_MS }
         ghosts.removeAll { now - it.at >= ITEM_FADE_MS }
@@ -326,6 +329,13 @@ internal class GoogleVehicleLayer(private val context: Context) {
         // během mizení štítků (přepnutí na tečky) se štítky pořád chystají, overlay je prolíná
         val dot = isDotMode && !fade.switching()
         var pending = false
+
+        // Nová dávka může vozy v polích posunout (jiné pořadí, přibyl / ubyl vůz): dosavadní štítky podle klíče vozu,
+        // ať se štítek, jehož nová podoba se teprve kreslí, dál ukazuje (ne tečka) a nekreslí se znovu prolnutím.
+        if (activeVehicles !== metaSrc) {
+            prevLabelByKey.clear()
+            for (i in 0 until count) { val k = keys[i] ?: continue; label[i]?.let { prevLabelByKey[k] = it } }
+        }
 
         ensureMeta(activeVehicles)
 
@@ -383,15 +393,19 @@ internal class GoogleVehicleLayer(private val context: Context) {
             christmas[n] = v.christmas
             lat[n] = la; lng[n] = lo; vehicles[n] = v
             val inView = view == null || view.contains(la, lo)
-            val prevLabel = if (keys[n] == key) label[n] else null
             val sameSlot = keys[n] == key
-            val lb = when {
-                // zvýrazněné: pulzující štítek (jen pár variant, kreslí se hned)
-                isHl && !dot -> markerBitmap(context, v.line, style, phase, lateMin, v.christmas)
+            val prevLabel = if (sameSlot) label[n] else prevLabelByKey[key]
+            var lb = when {
+                // zvýrazněné: pulzující štítek (jen pár variant, kreslí se hned); obyčejný štítek se objedná dopředu,
+                // ať je po skončení pulzu hned k dispozici (jinak by štítek na chvíli spadl na tečku)
+                isHl && !dot -> { labelOf(idx, v, order = true); markerBitmap(context, v.line, style, phase, lateMin, v.christmas) }
                 isHl -> null
                 !dot -> labelOf(idx, v, order = inView)
                 else -> { if (prewarm && inView) labelOf(idx, v, order = true); null }
             }
+            // nový štítek (jiná barva při zpoždění, konec pulzu) se teprve kreslí na pozadí: zatím ten dosavadní, ne tečka
+            // (vůz by na snímek „zmizel“ a štítek se pak znovu prolínal)
+            if (lb == null && !dot && prevLabel != null) lb = prevLabel
             // štítek dokreslený na pozadí, zatímco vozidlo už bylo vidět jako tečka (ne přepnutí režimu): prolnout
             if (lb != null && prevLabel == null && sameSlot && !dot && !lastDot && !isHl && fade.appeared) {
                 labelByKey[key] = now; labelKick = true
@@ -414,6 +428,45 @@ internal class GoogleVehicleLayer(private val context: Context) {
         labelsPending = pending
         version.intValue++
         return pending
+    }
+
+    /**
+     * Jen posun vozů v záběru podle hubu, bez nové dávky, štítků a prolínání: levný krok, který běží i při otevírání
+     * panelu vozu (dřív se tam celá smyčka na 0,9 s zastavila a vozy po krátkém dojezdu stály a pak poskočily).
+     * Pořadí a klíče vozů zůstávají z posledního [updateVehicles].
+     */
+    fun updatePositions(hub: MotionHub, view: ViewBox?, smooth: Boolean) {
+        var anyMoving = false
+        var changed = false
+        for (n in 0 until count) {
+            val key = keys[n] ?: continue
+            if (view != null && !view.contains(lat[n], lng[n])) {
+                if (vwx[n] != 0.0 || vwy[n] != 0.0) { vwx[n] = 0.0; vwy[n] = 0.0; changed = true }   // mimo záběr nedopočítávat
+                continue
+            }
+            val e = hub.entryOf(key)
+            if (e == null) {
+                // vůz mezitím vypadl z dávky (hub ho už nehýbe): nedopočítávat, jinak by se třásl tam a zpět
+                if (vwx[n] != 0.0 || vwy[n] != 0.0) { vwx[n] = 0.0; vwy[n] = 0.0; changed = true }
+                continue
+            }
+            val la = e.pos.latitude
+            val lo = e.pos.longitude
+            if (lat[n] != la || lng[n] != lo) {
+                wx[n] = (lo + 180.0) / 360.0
+                val sn = sin(Math.toRadians(la)).coerceIn(-0.9999, 0.9999)
+                wy[n] = 0.5 - ln((1 + sn) / (1 - sn)) / (4 * PI)
+                lat[n] = la; lng[n] = lo
+                changed = true
+            }
+            val vx = e.velLng / 360.0
+            val vy = if (e.velLat == 0.0) 0.0 else -e.velLat / (360.0 * kotlin.math.cos(Math.toRadians(la)).coerceAtLeast(0.01))
+            if (vx != vwx[n] || vy != vwy[n]) { vwx[n] = vx; vwy[n] = vy; changed = true }
+            if (vx != 0.0 || vy != 0.0) anyMoving = true
+        }
+        val mv = anyMoving && smooth
+        if (moving.value != mv) moving.value = mv
+        if (changed) version.intValue++
     }
 
     /**

@@ -64,6 +64,13 @@ class TimetableStore(
     val pendingFile: File by lazy { File(dbFile.parentFile, "static.sqlite.new") }
     fun hasPending() = pendingFile.exists()
 
+    /** Verze (tag) jízdního řádu odmítnutá kontrolou počtu spojů: znovu se nestahuje, dokud nevyjde jiná. */
+    private val rejectedFile: File by lazy { File(dbFile.parentFile, "rejected.tag") }
+    private fun reject(p: File) {
+        runCatching { Timetable.readMeta(p)["tag"] }.getOrNull()?.let { t -> runCatching { rejectedFile.writeText(t) } }
+        p.delete()
+    }
+
     fun isFirstRun(): Boolean = !dbFile.exists() || dbFile.length() < MIN_DB_BYTES
 
     /**
@@ -105,6 +112,14 @@ class TimetableStore(
             importLock.withLock { downloadAndImport(pendingFile, log, progress) }
         }
 
+    /**
+     * Kontrola na pozadí: jen hotová DB z GitHubu (gtfs.json + ~13 MB), nikdy záložní import GTFS na telefonu
+     * (stovky MB a minuty CPU) ani Oběhy. Novější verze nahradí i už připravenou starší. Výjimka = nepovedlo se.
+     */
+    suspend fun stageUpdateLight() = withContext(Dispatchers.IO) {
+        importLock.withLock { if (!downloadRegion(pendingFile, {}, {}, prebuiltOnly = true)) error("hotová DB není k dispozici") }
+    }
+
 
     private fun applyPendingIfAny() {
         if (!importLock.tryLock()) return   // jiný import běží, nesahat na jeho soubory
@@ -128,7 +143,7 @@ class TimetableStore(
             val newTrips = trips(p)
             val oldTrips = if (dbFile.exists()) trips(dbFile) else 0
             // ochrana proti rozbitému buildu na GitHubu
-            if (newTrips > 0 && newTrips * 2 >= oldTrips) p.renameTo(dbFile) else p.delete()
+            if (newTrips > 0 && newTrips * 2 >= oldTrips) p.renameTo(dbFile) else reject(p)
         } finally {
             importLock.unlock()
         }
@@ -157,20 +172,45 @@ class TimetableStore(
      *  - starý soubor se do úspěšného načtení nového jen odloží (static.sqlite.prev); při chybě se vrátí,
      *  - chvíli jsou v paměti oba jízdní řády: když na to není místo, nic se nemění ([Swap.LOW_MEMORY]).
      * Vyřazený bundle vrací v [SwapResult.retired]: volající ho po chvíli vyřadí ([Timetable.retire]).
+     * Ruční cesta (aktualizace v nastavení): příprava i nasazení najednou.
      */
-    suspend fun applyPendingNow(): SwapResult = withContext(Dispatchers.IO) {
+    suspend fun applyPendingNow(): SwapResult {
+        val s = preparePending()
+        return if (s == Swap.APPLIED) commitPrepared() else SwapResult(s)
+    }
+
+    /** Nový jízdní řád načtený a čekající na okamžik, kdy ho jde nasadit ([commitPrepared]). */
+    private class Prepared(val tt: Timetable, val old: TimetableBundle)
+    @Volatile private var prepared: Prepared? = null
+    fun hasPrepared() = prepared != null
+    private fun preparedTag(): String? = prepared?.tt?.meta?.get("tag")
+
+    /**
+     * Fáze 1 výměny (IO, sekundy): soubory se vymění a nový jízdní řád se načte, ale ještě se NEpoužívá. Appka dál
+     * jede na starém (má svůj soubor otevřený, [Timetable.pinFiles]), takže cokoli uživatel mezitím otevře, zůstává
+     * platné. [Swap.APPLIED] = připraveno (i dřív připravené). Nasazení je zvlášť ([commitPrepared]): okamžité,
+     * volá se ve chvíli, kdy nic otevřeného nedrží id ze starého jízdního řádu.
+     */
+    suspend fun preparePending(): Swap = withContext(Dispatchers.IO) {
         loadLock.withLock {
             importLock.withLock {
                 val p = pendingFile
                 val old = current
-                if (!p.exists() || old == null) return@withLock SwapResult(Swap.NOTHING)
+                if (old == null) return@withLock Swap.NOTHING
+                prepared?.let { pr ->
+                    if (!p.exists()) return@withLock Swap.APPLIED
+                    // mezitím stažený ještě novější: připravený (nikdy nepoužitý) zahodit, starý dál drží svůj soubor
+                    prepared = null
+                    pr.tt.close()
+                }
+                if (!p.exists()) return@withLock Swap.NOTHING
 
                 fun trips(f: File) = runCatching { Timetable.readMeta(f)["trips"]?.toIntOrNull() }.getOrNull() ?: 0
                 val newTrips = trips(p)
                 // ochrana proti rozbitému buildu (stejná jako při startu)
                 if (newTrips <= 0 || newTrips * 2 < trips(dbFile)) {
-                    p.delete()
-                    return@withLock SwapResult(Swap.FAILED)
+                    reject(p)
+                    return@withLock Swap.FAILED
                 }
 
                 // nový jízdní řád zabere zhruba tolik, kolik teď celá halda; GC jen jako nápověda (uživatel to spustil sám)
@@ -179,22 +219,22 @@ class TimetableStore(
                 val used = rt.totalMemory() - rt.freeMemory()
                 if (rt.maxMemory() - used < used + SWAP_MEMORY_MARGIN) {
                     Log.w(TAG, "výměna za běhu: málo paměti (${used / 1048576} MB z ${rt.maxMemory() / 1048576} MB)")
-                    return@withLock SwapResult(Swap.LOW_MEMORY)
+                    return@withLock Swap.LOW_MEMORY
                 }
 
                 try {
                     old.timetable.pinFiles()
                 } catch (e: Exception) {
                     Log.w(TAG, "výměna za běhu: starý jízdní řád nejde připnout: ${e.message}")
-                    return@withLock SwapResult(Swap.FAILED)
+                    return@withLock Swap.FAILED
                 }
 
                 val prev = File(dbFile.parentFile, "static.sqlite.prev")
                 prev.delete()
-                if (!dbFile.renameTo(prev)) return@withLock SwapResult(Swap.FAILED)
+                if (!dbFile.renameTo(prev)) return@withLock Swap.FAILED
                 if (!p.renameTo(dbFile)) {
                     prev.renameTo(dbFile)
-                    return@withLock SwapResult(Swap.FAILED)
+                    return@withLock Swap.FAILED
                 }
                 val tt = try {
                     Timetable(dbFile)
@@ -204,15 +244,27 @@ class TimetableStore(
                     // málo paměti: soubor je v pořádku, nasadí se při startu; jinak je vadný a zahodí se
                     if (oom) dbFile.renameTo(p) else dbFile.delete()
                     prev.renameTo(dbFile)
-                    return@withLock SwapResult(if (oom) Swap.LOW_MEMORY else Swap.FAILED)
+                    return@withLock if (oom) Swap.LOW_MEMORY else Swap.FAILED
                 }
                 prev.delete()   // starý jízdní řád ho má otevřený, data zůstanou čitelná až do jeho vyřazení
-                install(tt)
-                Log.i(TAG, "jízdní řád vyměněn za běhu: ${old.timetable.meta["tag"]} -> ${tt.meta["tag"]}")
-                onLoaded(tt)
-                SwapResult(Swap.APPLIED, retired = old)
+                prepared = Prepared(tt, old)
+                Log.i(TAG, "nový jízdní řád připraven: ${tt.meta["tag"]}")
+                Swap.APPLIED
             }
         }
+    }
+
+    /**
+     * Fáze 2: připravený jízdní řád začne platit. Okamžité (bez čekání, bez IO), takže volající ho může spojit
+     * s kontrolou "nic není otevřené" na hlavním vlákně a mezi nimi uživatel nic neotevře.
+     */
+    fun commitPrepared(): SwapResult = synchronized(this) {
+        val pr = prepared ?: return SwapResult(Swap.NOTHING)
+        prepared = null
+        install(pr.tt)
+        Log.i(TAG, "jízdní řád vyměněn za běhu: ${pr.old.timetable.meta["tag"]} -> ${pr.tt.meta["tag"]}")
+        onLoaded(pr.tt)
+        SwapResult(Swap.APPLIED, retired = pr.old)
     }
 
     private fun install(tt: Timetable): TimetableBundle {
@@ -243,12 +295,13 @@ class TimetableStore(
     }
 
     /** Vrací true i když je vše aktuální (nic se nestahuje). */
-    private fun downloadRegion(target: File, log: (String) -> Unit, progress: (Float) -> Unit): Boolean {
+    private fun downloadRegion(target: File, log: (String) -> Unit, progress: (Float) -> Unit, prebuiltOnly: Boolean = false): Boolean {
         log(tr(R.string.dl_checking_latest))
         val remote = JSONObject(open("$REGION_BASE_URL/gtfs.json").use { it.body.string() })
         val tag = remote.optString("tag").ifBlank { return false }
         val stagedTag = if (pendingFile.exists()) runCatching { Timetable.readMeta(pendingFile)["tag"] }.getOrNull() else null
-        if (target == pendingFile && (meta()["tag"] == tag || stagedTag == tag)) { log(tr(R.string.dl_up_to_date)); return true }
+        val rejectedTag = runCatching { rejectedFile.readText().trim() }.getOrNull()
+        if (target == pendingFile && (meta()["tag"] == tag || stagedTag == tag || preparedTag() == tag || rejectedTag == tag)) { log(tr(R.string.dl_up_to_date)); return true }
 
         // nejrychlejší: hotová databáze postavená v GitHub Actions (stačí stáhnout a rozbalit, žádný import)
         val prebuilt = remote.optJSONObject("db")
@@ -256,9 +309,11 @@ class TimetableStore(
             if (runCatching { downloadPrebuilt(prebuilt, tag, target, log, progress) }
                     .onFailure { Log.w(TAG, "hotová DB selhala, importuji GTFS: ${it.message}") }
                     .getOrDefault(false)) return true
+            if (prebuiltOnly) return false
             log(tr(R.string.dl_prebuilt_failed))
             progress(0f)
         }
+        if (prebuiltOnly) return false
 
         val dir = dbFile.parentFile
         val names = listOf("jdf-region.zip" to false, "czptt-region.zip" to true)

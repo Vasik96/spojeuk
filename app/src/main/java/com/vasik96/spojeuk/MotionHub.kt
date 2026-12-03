@@ -22,11 +22,13 @@ internal class ViewBox(val s: Double, val w: Double, val n: Double, val e: Doubl
  * a výsledek rozdá mapě.
  */
 internal class MotionHub(
-    private val routes: VehicleRoutes,
+    private val routes: VehicleRoutes?,
     private val scope: CoroutineScope,   // main scope z rememberCoroutineScope()
+    /** SystemClock.elapsedRealtime; parametr kvůli testům. */
+    private val elapsed: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
-    class Entry(var vehicle: Vehicle) {
-        val motion = VehicleMotion(vehicle.lat, vehicle.lng, vehicle.observedAtMs, isTrain = vehicle.train)
+    inner class Entry(var vehicle: Vehicle) {
+        val motion = VehicleMotion(vehicle.lat, vehicle.lng, vehicle.observedAtMs, isTrain = vehicle.train, elapsed = elapsed)
         var pos = LatLng(vehicle.lat, vehicle.lng)
         var wantKey: String? = null      // jakou trasu vůz chce (null = pohyb po přímce)
         var routeKey: String? = null     // pro jakou trasu už běží / doběhlo načítání
@@ -52,19 +54,60 @@ internal class MotionHub(
     /** Kdy přišla poslední dávka vozidel (0 = ještě žádná). */
     private var lastUpdateAt = 0L
 
+    /** Kolik z doby od poslední dávky byla appka na pozadí (snímky i polling stály). */
+    private var pausedSinceUpdate = 0L
+
+    /** Od kdy je appka na pozadí (0 = je vidět). */
+    private var pausedAt = 0L
+
+    /** Poslední viditelná oblast z [tick] (s okrajem): vůz v ní se po delší pauze nepřenáší skokem. */
+    private var lastView: ViewBox? = null
+
+    /**
+     * Mapa je vidět (záložka otevřená). Zavřená mapa nekreslí snímky, takže animace by čekaly na první snímek a po
+     * návratu na mapu by se přehrály všechny naráz ze zastaralých poloh; vozy se tam proto přesouvají rovnou
+     * (po otevření mapy se stejně znovu objevují).
+     */
+    var active = true
+
     /**
      * Vozy, které na chvíli vypadly z dat (jedna dvě odpovědi bez nich: stáří polohy, výpadek zdroje). Když se do
      * [GRACE_MS] vrátí, naváže se na jejich dosavadní pohyb; jinak by se objevily jinde bez animace (skok).
      */
     private val gone = HashMap<String, Pair<Entry, Long>>()
 
+    /** Vozy oživené z [gone] v právě zpracovávané dávce: na mapě mezitím zmizely, objeví se rovnou na skutečném místě. */
+    private val revivedNow = HashSet<Entry>()
+
     private fun obtain(k: String, v: Vehicle, now: Long): Entry {
         entries[k]?.let { return it }
         val revived = gone.remove(k)?.first
             ?.takeIf { haversineMeters(it.pos, LatLng(v.lat, v.lng)) <= REVIVE_MAX_M }
         val e = revived ?: Entry(v)
+        if (revived != null) revivedNow += revived
         entries[k] = e
         return e
+    }
+
+    /** Appka odešla na pozadí: čas pohybu se zastaví (viz [onStart]). */
+    fun onStop() {
+        if (pausedAt == 0L) pausedAt = elapsed().coerceAtLeast(1L)
+    }
+
+    /**
+     * Návrat z pozadí: pohyb pokračuje tam, kde se zastavil. Rozjetá animace by jinak byla podle hodin dávno v cíli
+     * a první snímek po návratu by vůz ukázal o kus dál než snímek obrazovky před odchodem (skok).
+     */
+    fun onStart() {
+        val at = pausedAt
+        if (at == 0L) return
+        pausedAt = 0L
+        val now = elapsed()
+        val d = now - at
+        if (d <= 0) return
+        for (e in entries.values) { e.motion.shiftClock(d, now); if (e.lastTick > 0) e.lastTick = minOf(e.lastTick + d, now) }
+        for ((e, _) in gone.values) { e.motion.shiftClock(d, now); if (e.lastTick > 0) e.lastTick = minOf(e.lastTick + d, now) }
+        if (lastUpdateAt > 0) pausedSinceUpdate += d
     }
 
     fun positionOf(k: String): LatLng? = entries[k]?.pos
@@ -77,19 +120,34 @@ internal class MotionHub(
      */
     fun update(list: List<Pair<String, Vehicle>>, followRoads: Boolean) {
         val alive = HashSet<String>(list.size * 2)
-        val now = android.os.SystemClock.elapsedRealtime()
-        // Dlouho žádná dávka = mapa byla zavřená a polohy se neobnovovaly. Zobrazené polohy jsou zastaralé
-        // a animace by vozy k novým polohám pomalu dojížděla (kamera po "Mapa" už míří na skutečnou polohu,
-        // štítek by tam dorazil až za desítky sekund) => skočit. Pomalé zdroje na otevřené mapě se dál animují.
-        val snap = lastUpdateAt > 0 && now - lastUpdateAt > STALE_BATCH_MS
+        val now = elapsed()
+        // Dlouho žádná dávka, i když byla appka vidět = mapa (záložka) byla zavřená a polohy se neobnovovaly. Zobrazené
+        // polohy jsou zastaralé a vozy se stejně znovu objevují => skočit. Pomalé zdroje na otevřené mapě se animují dál.
+        val gap = if (lastUpdateAt > 0) now - lastUpdateAt else 0L
+        val snapAll = lastUpdateAt > 0 && gap - pausedSinceUpdate > STALE_BATCH_MS
+        // Dlouho žádná dávka jen kvůli pozadí (minimalizace, zamčený telefon): mapa je pořád ta samá a vůz, na který
+        // se uživatel díval, má k nové poloze dojet animací. Skočí jen vozy mimo záběr a ty, které ujely moc daleko
+        // (1 s animace přes půl města by nebyla jízda).
+        val longAway = lastUpdateAt > 0 && gap > STALE_BATCH_MS
+        val view = lastView
+        val prevUpdateAt = lastUpdateAt
+        val prevPaused = pausedSinceUpdate
         lastUpdateAt = now
+        pausedSinceUpdate = 0L
+        revivedNow.clear()
+        var anyNew = false
         for ((k, v) in list) {
             alive += k
             val e = obtain(k, v, now)
             e.vehicle = v
             // azimut z DPMÚL je směr k nejbližší zastávce vzdušnou čarou, ne směr jízdy: tam směr určí realtime pohyb
             val heading = if (v.source == SourceIds.DPMUL) null else v.heading?.takeIf { it != 0.0 }
-            e.motion.onFix(v.lat, v.lng, v.observedAtMs, heading = heading, predict = followRoads, snap = snap)
+            // Oživený vůz na mapě mezitím zmizel a teď se znovu objevuje (prolnutí): objevit ho rovnou na skutečném
+            // místě, ne tam, kde zmizel, a pak ho 1 s táhnout přes mapu (zmizení a „zaškobrtnutí“ zpět).
+            val snap = snapAll || !active || e in revivedNow || (longAway && (
+                (view != null && !view.contains(e.pos.latitude, e.pos.longitude)) ||
+                    haversineMeters(e.pos, LatLng(v.lat, v.lng)) > STALE_ANIMATE_MAX_M))
+            if (e.motion.onFix(v.lat, v.lng, v.observedAtMs, heading = heading, predict = followRoads, snap = snap)) anyNew = true
 
             e.wantKey = if (followRoads) "${v.tid}|${v.cis}|${v.trip}" else null
             if (e.wantKey == null && e.routeKey != null) {
@@ -99,6 +157,10 @@ internal class MotionHub(
             }
             markRouteNeed(e)
         }
+        // Dávka po pozadí bez jediné nové polohy (přepočet staré odpovědi po selhání dotazu) nic nepřinesla: dlouhá
+        // pauza platí dál až pro dávku, která polohy opravdu posune (jinak by vozy, které ujely moc daleko, dojížděly
+        // animací). Jen po pozadí: na otevřené mapě jsou stejné polohy (stojící vůz, držená poloha) běžná dávka.
+        if (!anyNew && prevPaused > 0) { lastUpdateAt = prevUpdateAt; pausedSinceUpdate = prevPaused }
         val iter = entries.iterator()
         while (iter.hasNext()) {
             val (k, e) = iter.next()
@@ -130,6 +192,7 @@ internal class MotionHub(
             val want = e.wantKey
             if (want == null || e.routeKey == want) { it.remove(); continue }
             if (view != null && !view.contains(e.pos.latitude, e.pos.longitude)) continue
+            val routes = routes ?: continue
             e.routeKey = want
             it.remove()
             e.routeJob?.cancel()
@@ -151,17 +214,24 @@ internal class MotionHub(
      * Přepočítá pozice (levné). Vozidla mimo [view] se posouvají jen zhruba jednou za vteřinu,
      * aby po najetí do pohledu nebyla daleko od skutečné polohy. Vrací true, když se aspoň jedna změnila.
      */
-    fun tick(now: Long, view: ViewBox? = null): Boolean {
+    fun tick(now: Long, view: ViewBox? = null, offscreen: Boolean = true): Boolean {
+        // Na pozadí se nehýbe nic: snímky tam nejsou vidět a animace dávky zpracované na pozadí by doběhla neviditelně,
+        // po návratu by vůz byl rovnou o kus dál než na snímku obrazovky z odchodu (skok). Počká na první snímek po návratu.
+        if (pausedAt != 0L) return false
+        if (view != null) lastView = view
         var changed = false
         for (e in entries.values) {
             if (view != null && !view.contains(e.pos.latitude, e.pos.longitude)) {
-                if (now - e.lastTick < OFFSCREEN_TICK_MS) continue
+                // [offscreen] = false: jen vozy v záběru (levný krok při otevírání panelu vozu)
+                if (!offscreen || now - e.lastTick < OFFSCREEN_TICK_MS) continue
             }
             val dt = now - e.lastTick
             e.lastTick = now
             val p = e.motion.positionAt(now)
+            // skok (snap / teleport) není jízda: s rychlostí skok/33 ms by overlay vůz pár snímků kreslil daleko za cílem
+            val jumped = e.motion.takeJump()
             if (p != e.pos) {
-                if (dt in 1..1_500) {
+                if (dt in 1..1_500 && !jumped) {
                     e.velLat = (p.latitude - e.pos.latitude) / dt
                     e.velLng = (p.longitude - e.pos.longitude) / dt
                 } else { e.velLat = 0.0; e.velLng = 0.0 }
@@ -174,11 +244,13 @@ internal class MotionHub(
 
     /** Posune jediné vozidlo (zvýrazněné, které se kreslí zvlášť a hýbe se plynule). */
     fun tickKey(k: String, now: Long) {
+        if (pausedAt != 0L) return
         val e = entries[k] ?: return
         val dt = now - e.lastTick
         e.lastTick = now
         val p = e.motion.positionAt(now)
-        if (dt in 1..1_500) {
+        if (e.motion.takeJump()) { e.velLat = 0.0; e.velLng = 0.0 }
+        else if (dt in 1..1_500) {
             e.velLat = (p.latitude - e.pos.latitude) / dt
             e.velLng = (p.longitude - e.pos.longitude) / dt
         }
@@ -197,6 +269,8 @@ internal class MotionHub(
         const val MAX_LAUNCH = 12
         /** Mezera mezi dávkami vozidel, po které se zobrazené polohy berou jako zastaralé (běžně chodí po ~6 s). */
         const val STALE_BATCH_MS = 45_000L
+        /** Po delší pauze (pozadí) se do nové polohy animuje jen vůz, který se posunul nejvýš o tolik; dál skočí. */
+        const val STALE_ANIMATE_MAX_M = 600.0
         const val OFFSCREEN_TICK_MS = 1000L
         const val GRACE_MS = 90_000L
         /** Dál se vůz za [GRACE_MS] reálně nedostane; větší skok = jiný vůz pod stejným klíčem, nenavazovat. */

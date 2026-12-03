@@ -67,6 +67,12 @@ private suspend fun runVehicleLoop(
     var lastZoom = Float.NaN
     var lastBearing = Float.NaN
     var view: ViewBox? = null
+    var lastSmooth = false   // plynulý režim posledního plného kroku (oddálené tečky se při otevírání panelu nehýbou)
+    var graceLat = Double.NaN
+    var graceLng = Double.NaN
+    var graceZoom = Float.NaN
+    var graceBearing = Float.NaN
+    var graceView: ViewBox? = null
     var baseView: ViewBox? = null
     var lastVehicles: List<Pair<String, Vehicle>>? = null
     var lastTarget: String? = null
@@ -86,7 +92,23 @@ private suspend fun runVehicleLoop(
         if (!pending && ft - lastTickFt < interval * 1_000_000L - FRAME_SLACK_NS) continue
         lastTickFt = ft
         val now = frameElapsedMs(ft)
-        if (now - appState.vehicleSelectedAtMs < SHEET_OPEN_GRACE_MS) continue
+        // Otevírá se panel vozu: jen levný posun vozů v záběru (bez tras, zastávek, štítků a vozů mimo záběr),
+        // ať se vozy dál plynule hýbou a hlavní vlákno zůstane volné pro panel.
+        if (now - appState.vehicleSelectedAtMs < SHEET_OPEN_GRACE_MS) {
+            // posun mapy během otevírání: záběr znovu (jen při změně kamery), ať se hýbou i vozy, které do něj vjely
+            val camMoved = cam.lat != lastLat || cam.lng != lastLng || cam.zoom != lastZoom || cam.bearing != lastBearing
+            if (camMoved && (cam.lat != graceLat || cam.lng != graceLng || cam.zoom != graceZoom || cam.bearing != graceBearing)) {
+                graceLat = cam.lat; graceLng = cam.lng; graceZoom = cam.zoom; graceBearing = cam.bearing
+                graceView = boundsOf()?.expanded(0.15)
+            }
+            val gv = if (camMoved) graceView ?: view else view
+            if (gv != null && lastSmooth) {
+                hub.tick(now, gv, offscreen = false)
+                layer.stampNanos = ft
+                layer.updatePositions(hub, gv, smooth = true)
+            }
+            continue
+        }
 
         val camChanged = cam.lat != lastLat || cam.lng != lastLng || cam.zoom != lastZoom || cam.bearing != lastBearing || view == null
         if (camChanged) {
@@ -137,6 +159,7 @@ private suspend fun runVehicleLoop(
         // štítky se chystají už kousek před přepnutím z teček, ať se při přepnutí jen vymění
         val prewarm = layer.isDotMode && cam.zoom >= DOT_ZOOM_GOOGLE - LABEL_PREWARM_ZOOM
         val smooth = !(layer.isDotMode && cam.zoom < DOT_SMOOTH_ZOOM)
+        lastSmooth = smooth
         pending = layer.updateVehicles(vehicles, hub, tgt, ph, view, prewarm, smooth)
         val missing = layer.takeMissingLabels()
         if (missing.isNotEmpty()) {

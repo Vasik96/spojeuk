@@ -3,6 +3,7 @@
 package com.vasik96.spojeuk
 
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -409,21 +410,45 @@ internal fun MapScreen(modifier: Modifier = Modifier, appState: SpojeAppState, a
     val targetUid: String? = if (phase != 0) (locked ?: appState.selectedVehicle)?.uid else null
 
     val keyer = remember { VehicleKeyer() }
+    val hold = remember { VehicleHold() }
     val routes = remember(api) { VehicleRoutes(api) }
     val keyed by produceState(emptyList<Pair<String, Vehicle>>(), allVehicles) {
-        value = withContext(Dispatchers.Default) { keyer.assign(allVehicles) }
+        while (true) {
+            val disabled = appState.disabledVehicleSources
+            value = withContext(Dispatchers.Default) {
+                // vůz, který na jednu dvě odpovědi vypadl z dat, zůstane na mapě (jinak zmizí a za chvíli se vrátí se skokem)
+                keyer.assign(hold.apply(allVehicles, android.os.SystemClock.elapsedRealtime(), disabled))
+            }
+            // podržené vozy musí vypršet, i když další data nepřijdou (výpadek: pořád stejná odpověď)
+            if (!hold.holding) break
+            delay(VehicleHold.HOLD_MS / 3)
+        }
     }
 
     val hideOthers = appState.hideOtherVehiclesOnMap
     val mapCats = appState.mapCategories
     val allCats = mapCats.size == MapCategory.entries.size
     val otherRides = appState.journeyOtherRideTids
+    // klíč, pod kterým se naposledy kreslil sledovaný vůz (jen "skrýt ostatní")
+    // (sledovaný spoj, klíč): sledovaný vůz se v rámci spoje mění jen navazováním (rematch), nikdy na jiný
+    val lockedKeyMemo = remember { arrayOfNulls<Pair<Any?, String>>(1) }
+    val lockedRef = appState.focusedTripRef
     val activeVehicles: List<Pair<String, Vehicle>> = remember(
-        keyed, strictMode, hideOthers, locked, mapCats, otherRides
+        keyed, strictMode, hideOthers, locked, mapCats, otherRides, lockedRef
     ) {
         if (strictMode && hideOthers && locked != null) {
+            // `locked` se mění hned s novou dávkou, `keyed` až po přiřazení klíčů na pozadí: u uid podle polohy ("p…")
+            // se v mezikroku podle uid nenajde. Pak tentýž vůz podle čísla / spoje, jinak jeho dosavadní klíč. Dřív
+            // náhradní klíč "locked_…": hub ho bral jako jiný vůz (zmizení, objevení jinde a návrat se skokem).
+            // čísla vozů se mezi zdroji opakují: jen v rámci zdroje
+            fun sameVehicle(x: Vehicle) = x.source == locked.source && (
+                (locked.id != 0 && x.id == locked.id) ||
+                    (locked.cis.isNotBlank() && locked.trip.isNotBlank() && x.cis == locked.cis && x.trip == locked.trip))
             val match = keyed.firstOrNull { it.second.uid == locked.uid }
-            val main = match ?: ("locked_${locked.uid}" to locked)
+                ?: keyed.firstOrNull { (_, x) -> sameVehicle(x) }
+            val memo = lockedKeyMemo[0]?.takeIf { (ref, _) -> ref != null && ref == lockedRef }
+            val main = match ?: ((memo?.second ?: "locked_${locked.uid}") to locked)
+            lockedKeyMemo[0] = lockedRef to main.first
             // spojení s přestupem: i vozy dalších jízd, ale jen přesně spárované (odhad platí jen pro aktuální jízdu)
             if (otherRides.isEmpty()) listOf(main)
             else listOf(main) + keyed.filter { (_, x) ->
@@ -457,6 +482,19 @@ internal fun MapScreen(modifier: Modifier = Modifier, appState: SpojeAppState, a
     // ── pohyb všech vozidel na jednom místě ──
     val hub = remember(routes, scope) { MotionHub(routes, scope) }
     DisposableEffect(hub) { onDispose { hub.clear() } }
+    androidx.compose.runtime.SideEffect { hub.active = active }
+    // na pozadí se čas pohybu zastaví: rozjetá animace po návratu pokračuje, místo aby vůz skočil do cíle
+    DisposableEffect(hub, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> hub.onStop()
+                Lifecycle.Event.ON_START -> hub.onStart()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val predict = appState.predictVehiclePositions
     LaunchedEffect(activeVehicles, predict) { hub.update(activeVehicles, predict) }
 

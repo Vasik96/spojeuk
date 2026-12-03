@@ -775,6 +775,30 @@ class SpojeAppState(
         return r
     }
 
+    /**
+     * Nový jízdní řád stažený na pozadí nasadit tiše, ale jen když nic otevřeného nedrží id ze starého (detail
+     * spojení, zastávka, trasa, vybraný vůz, výsledky hledání…): výměna by to zavřela. Dvě fáze: načtení nového
+     * (sekundy, appka mezitím jede dál na starém) a okamžité přepnutí. Přepnutí se kontroluje znovu až po načtení,
+     * bez čekání mezi kontrolou a přepnutím: co uživatel otevřel během načítání, zůstane otevřené a přepne se později.
+     */
+    suspend fun applyStagedTimetableIfIdle(api: TransitRepository): Boolean {
+        if (!api.canAutoApplyStaged() || !canSwapTimetableNow()) return false
+        if (!api.prepareStagedTimetable()) return false
+        // zpátky na hlavním vlákně: kontrola a přepnutí bez bodu přerušení mezi nimi
+        if (!canSwapTimetableNow() || !api.commitPreparedTimetable()) return false
+        onTimetableSwapped()
+        updateIndexedStops(api.loadStops())
+        return true
+    }
+
+    /** Nic otevřeného nedrží id spojů ani zastávek, takže výměna jízdního řádu nic nezavře (vše, co onTimetableSwapped zahodí). */
+    private fun canSwapTimetableNow(): Boolean {
+        if (isUpdatingData || stopsLoading || showSetup) return false
+        return !(detailJourney != null || legSheet != null || selectedStop != null || selectedVehicle != null ||
+            hasRoute || routeLoading || focusedTripRef != null || focusTrip != null || searchLoading || loadingMore ||
+            loadingEarlier || showResults || vehicleChoices.isNotEmpty() || refreshing || nearestJob?.isActive == true)
+    }
+
     /** Sledování cesty skončilo a nový jízdní řád na něj čekal: nasadit teď. */
     suspend fun applyDeferredTimetable(api: TransitRepository) {
         if (!timetableSwapDeferred) return

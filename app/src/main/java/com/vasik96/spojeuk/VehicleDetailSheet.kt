@@ -241,6 +241,10 @@ internal fun VehicleDetailBottomSheet(
                                 appState.tripRoute = points.map { LatLng(it.first, it.second) }
                                 appState.tripStops = stops.map { LatLng(it.first, it.second) }
                                 appState.journeyStops = null
+                                appState.journeyOtherRideTids = emptySet()
+                                // ťuknutý vůz je ten pravý (přesně): "Skrýt ostatní vozidla" platí i pro trasu z vozu
+                                appState.focusedTripRef = TripRef(vehicle.cis, vehicle.trip, vehicle.line, null, null, tid = vehicle.tid)
+                                appState.focusedTripVehicle = vehicle
                                 closeSheet() // plynule sjede dolů, trasa se mezitím objevuje
                             } else {
                                 android.widget.Toast.makeText(ctx, tr(R.string.route_not_found), android.widget.Toast.LENGTH_SHORT).show()

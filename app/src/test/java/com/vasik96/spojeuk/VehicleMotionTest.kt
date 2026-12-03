@@ -224,6 +224,7 @@ class VehicleMotionTest {
         val m = motion(north(100.0))
         advance(6_000)
         m.onFix(north(600.0).latitude, north(600.0).longitude, wallNow, predict = false)
+        m.positionAt(now)   // snímek hned po fixu: animace začíná prvním snímkem
         val lats = run(m, 1_000)
         assertEquals(north(600.0).latitude, lats.last(), 1e-9)
         // plynulý rozjezd: první desetina vteřiny ujede méně než desetinu dráhy
@@ -326,5 +327,47 @@ class VehicleMotionTest {
         fix(m, north(180.0))
         val p = m.positionAt(now).latitude
         assertTrue("nemá skočit (${meters(north(100.0).latitude, p)} m)", meters(north(100.0).latitude, p) < 40.0)
+    }
+
+    @Test
+    fun olderObservationDoesNotMoveVehicleBack() {
+        val m = motion(north(100.0))
+        advance(6_000)
+        m.onFix(north(200.0).latitude, north(200.0).longitude, wallNow, predict = false)
+        run(m, 1_200)
+        advance(6_000)
+        // server vzal polohu ze zpožděného zdroje: pozorovaná o 10 s dřív než poslední přijatá
+        val accepted = m.onFix(north(150.0).latitude, north(150.0).longitude, wallNow - 16_000, predict = false)
+        assertFalse(accepted)
+        assertEquals(200.0, meters(north(0.0).latitude, run(m, 1_200).last()), 0.5)
+        // novější poloha se zase bere
+        assertTrue(m.onFix(north(260.0).latitude, north(260.0).longitude, wallNow, predict = false))
+    }
+
+    @Test
+    fun animationStartsWithFirstFrameAndPausesWithClockShift() {
+        val m = motion(north(0.0))
+        m.positionAt(now)
+        advance(6_000)
+        m.onFix(north(200.0).latitude, north(200.0).longitude, wallNow, predict = false)
+        advance(5_000)   // snímky stály (appka na pozadí / zásek): animace ještě nezačala
+        val first = meters(north(0.0).latitude, m.positionAt(now).latitude)
+        assertEquals("první snímek ve výchozí poloze", 0.0, first, 0.5)
+        val mid = meters(north(0.0).latitude, run(m, 400).last())
+        assertTrue(mid in 20.0..180.0)
+        advance(10_000); m.shiftClock(10_000)   // 10 s na pozadí, posun při návratu
+        val resumed = meters(north(0.0).latitude, m.positionAt(now).latitude)
+        assertEquals("pokračuje odtud, kde přestala", mid, resumed, 0.5)
+        assertEquals(200.0, meters(north(0.0).latitude, run(m, 700).last()), 0.5)
+    }
+
+    @Test
+    fun snapIsReportedAsJumpOnce() {
+        val m = motion(north(0.0))
+        advance(6_000)
+        m.onFix(north(150.0).latitude, north(150.0).longitude, wallNow, predict = false, snap = true)
+        assertTrue(m.takeJump())
+        assertFalse(m.takeJump())
+        assertEquals(150.0, meters(north(0.0).latitude, m.positionAt(now).latitude), 0.5)
     }
 }

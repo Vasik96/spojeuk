@@ -38,6 +38,10 @@ private fun lerpLatLng(a: LatLng, b: LatLng, t: Double) = LatLng(
     a.longitude + (b.longitude - a.longitude) * t
 )
 
+/** uid, podle kterého jde vůz poznat i v příští odpovědi (serverové "p<lat>,<lng>" se mění s polohou). */
+internal fun Vehicle.hasStableUid(): Boolean =
+    if (serverUid.isNotEmpty()) !serverUid.startsWith("p") else id != 0
+
 /** Stejné vozidlo i když se mezi polly změnil objekt (a u id == 0 i uid). */
 internal fun Vehicle.sameAs(o: Vehicle): Boolean =
     this === o || uid == o.uid ||
@@ -365,6 +369,19 @@ private const val DIR_MISMATCH_DOT = -0.17
 private const val SAME_FIX_MS = 2_500L
 
 /**
+ * Fix pozorovaný o víc než tohle dřív než poslední přijatý je starší údaj (server přepnul na zpožděný / držený
+ * zdroj), ne nová poloha: zahodí se, jinak by vůz couval a pak znovu skočil dopředu. Rezerva pokrývá zaokrouhlení
+ * stáří na celé sekundy a dobu stahování odpovědi (čas pozorování = čas příjmu − stáří).
+ */
+private const val OUT_OF_ORDER_TOLERANCE_MS = 4_000L
+
+/** Starší údaje se zahazují jen tak dlouho; pak se vezmou (zdroje s rozjetými hodinami nesmí vůz zmrazit navždy). */
+private const val OUT_OF_ORDER_MAX_HOLD_MS = 20_000L
+
+/** Animace naplánovaná, ale ještě nevykreslená: začne až prvním snímkem ([VehicleMotion.positionAt]). */
+private const val NOT_STARTED = Long.MIN_VALUE
+
+/**
  * Pohyb jednoho vozidla.
  *
  * Bez predikce: rychlá (1 s) animace A -> B na každý nový fix.
@@ -390,6 +407,9 @@ internal class VehicleMotion(
     private val wall: () -> Long = { System.currentTimeMillis() },
 ) {
     private var shown = LatLng(lat, lng)
+
+    /** Poslední fix byl skok bez animace (snap / teleport): overlay nesmí poloze přičítat rychlost. */
+    private var jumped = false
 
     // poslední NOVÝ fix (ne držená kopie)
     private var lastFix = shown
@@ -428,8 +448,12 @@ internal class VehicleMotion(
     private val accel = if (isTrain) 0.8 else 1.5
     private val decel = if (isTrain) 1.2 else 2.5
 
-    private fun planLinear(a: LatLng, b: LatLng, now: Long, ms: Double, ease: Boolean = false) {
-        from = a; to = b; t0 = now; durMs = ms.coerceAtLeast(1.0); eased = ease
+    /**
+     * Animace začne až prvním vyhodnocením ([positionAt] = snímek), ne v okamžiku fixu: dávka zpracovaná, když snímky
+     * stojí (návrat z pozadí, zásek hlavního vlákna), by jinak doběhla dřív, než ji bylo vidět, a vůz by skočil.
+     */
+    private fun planLinear(a: LatLng, b: LatLng, @Suppress("UNUSED_PARAMETER") now: Long, ms: Double, ease: Boolean = false) {
+        from = a; to = b; t0 = NOT_STARTED; durMs = ms.coerceAtLeast(1.0); eased = ease
     }
 
     private fun leaveRoute(now: Long) {
@@ -441,10 +465,27 @@ internal class VehicleMotion(
         planLinear(shown, shown, now, 1.0)
     }
 
-    private fun startGlide(now: Long) {
+    private fun startGlide(@Suppress("UNUSED_PARAMETER") now: Long) {
         glideFrom = shown
-        glideT0 = now
+        glideT0 = NOT_STARTED   // začne prvním snímkem, viz [planLinear]
         gliding = true
+    }
+
+    /** Vrátí (a zapomene), jestli poslední fix vůz přenesl skokem: rychlost z takového kroku není rychlost jízdy. */
+    fun takeJump(): Boolean = jumped.also { jumped = false }
+
+    /**
+     * Posune všechny časové kotvy o [ms] dopředu: čas, kdy byla appka na pozadí (snímky stály), se pohybu nepočítá.
+     * Rozjetá animace pak po návratu pokračuje tam, kde se zastavila, místo aby byla hned v cíli (skok).
+     */
+    fun shiftClock(ms: Long, now: Long = elapsed()) {
+        if (ms <= 0) return
+        if (t0 != NOT_STARTED) t0 = minOf(t0 + ms, now)
+        if (glideT0 != NOT_STARTED) glideT0 = minOf(glideT0 + ms, now)
+        if (lastTickMs > 0L) lastTickMs = minOf(lastTickMs + ms, now)
+        // fix přijatý až během pauzy (dávka zpracovaná na pozadí) se neposouvá do budoucnosti
+        sFixAtMs = minOf(sFixAtMs + ms, now)
+        lastFixRecvMs = minOf(lastFixRecvMs + ms, now)
     }
 
     fun setRoute(r: PathMeasure?) {
@@ -490,6 +531,10 @@ internal class VehicleMotion(
         if (haversineMeters(np, lastFix) < 0.5 &&
             elapsed() - lastFixRecvMs < maxOf(DUP_FIX_STANDING_MS, (intervalMs * 2.5).toLong())
         ) return false
+        // starší pozorování než poslední přijaté (server vzal polohu ze zpožděného / drženého zdroje): couvnutí a skok zpět
+        if (obsMs > 0 && lastObsMs > 0 && obsMs < lastObsMs - OUT_OF_ORDER_TOLERANCE_MS &&
+            now - lastFixRecvMs < OUT_OF_ORDER_MAX_HOLD_MS
+        ) return false
 
         val moveDist = haversineMeters(lastFix, np)
         val moveVec: Pair<Double, Double>? = if (moveDist >= 8.0) {
@@ -517,6 +562,7 @@ internal class VehicleMotion(
             leaveRoute(now)
             shown = np
             planLinear(np, np, now, 1.0)
+            jumped = true
             return true
         }
 
@@ -619,6 +665,7 @@ internal class VehicleMotion(
     fun positionAt(now: Long): LatLng {
         val r = route
         if (!onRoute || r == null || sDisp.isNaN()) {
+            if (t0 == NOT_STARTED) t0 = now
             val f = ((now - t0) / durMs).coerceIn(0.0, 1.0)
             val pos = lerpLatLng(from, to, if (eased) ease(f) else f)
             shown = pos
@@ -662,6 +709,7 @@ internal class VehicleMotion(
 
         var pos = r.pointAt(sDisp)
         if (gliding) {
+            if (glideT0 == NOT_STARTED) glideT0 = now
             val f = ((now - glideT0) / GLIDE_MS).coerceIn(0.0, 1.0)
             pos = lerpLatLng(glideFrom, pos, ease(f))
             if (f >= 1.0) gliding = false
@@ -713,9 +761,7 @@ internal class VehicleKeyer {
     private fun normLine(line: String): String =
         line.trim().uppercase().filterNot { it.isWhitespace() }
 
-    /** uid, podle kterého jde vůz poznat i v příští odpovědi (serverové "p<lat>,<lng>" se mění s polohou). */
-    private fun hasStableUid(v: Vehicle): Boolean =
-        if (v.serverUid.isNotEmpty()) !v.serverUid.startsWith("p") else v.id != 0
+    private fun hasStableUid(v: Vehicle): Boolean = v.hasStableUid()
 
     private fun directionCompatible(a: Double?, b: Double?): Boolean {
         val ha = a?.takeIf { it != 0.0 }

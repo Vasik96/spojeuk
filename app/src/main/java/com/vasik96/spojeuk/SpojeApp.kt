@@ -48,6 +48,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import android.util.Log
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -214,6 +216,29 @@ internal fun SpojeApp() {
             // by se jinak nezapsal čas úspěchu a stahovalo by se znovu
             val ok = withContext(NonCancellable) { api.autoUpdate() }
             if (ok) autoUpdate.lastSuccessMs = System.currentTimeMillis()
+        }
+    }
+
+    // Jízdní řád: krátká kontrola nové verze při každém návratu do appky (nejvýš jednou za 6 h) a nasazení staženého,
+    // jakmile uživatel nemá nic otevřeného. Proces appky žije dny a dřív se stažená data nasadila až po jeho restartu.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        snapshotFlow { appState.stopsLoading to appState.stops.isNotEmpty() }
+            .first { (loading, hasStops) -> !loading && hasStops }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                if (autoUpdate.timetableCheckDue()) {
+                    val checked = runCatching {
+                        withContext(NonCancellable) { api.refreshTimetable(autoUpdate.isOnUnmeteredNetwork()) }
+                    }.onFailure { Log.w("SpojeApp", "kontrola jízdního řádu selhala: ${it.message}") }.getOrDefault(false)
+                    if (checked) autoUpdate.timetableCheckedMs = System.currentTimeMillis()
+                }
+                // NonCancellable: výměna (sekundy na IO) doběhne i po odchodu z appky, tak ať doběhne i úklid po ní
+                runCatching { withContext(NonCancellable) { appState.applyStagedTimetableIfIdle(api) } }
+                    .onFailure { if (it is CancellationException) throw it }
+                // načtený čeká jen na zavření otevřeného: přepnutí je okamžité, stačí se dívat často
+                delay(if (api.hasPreparedTimetable()) 2_000L else if (api.canAutoApplyStaged()) 20_000L else 30 * 60_000L)
+            }
         }
     }
 

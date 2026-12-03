@@ -11,7 +11,7 @@
     <string name="settings_language_system">System default</string>
     <string name="settings_language_desc">Opens the system app language settings.</string>
     <string name="settings_hide_others">Hide other vehicles on the map</string>
-    <string name="settings_hide_others_desc">When showing a specific trip on the map, hides other buses and trains if the vehicle was found.</string>
+    <string name="settings_hide_others_desc">When showing the route of a trip or vehicle on the map, hides other vehicles if the vehicle was found.</string>
     <string name="settings_predict">Predict smooth vehicle movement</string>
     <string name="settings_predict_desc">Estimates smooth vehicle movement between data updates. If a vehicle stays still for 2 or more updates, it stays in place.</string>
     <string name="settings_compact_banner">Compact map banner</string>

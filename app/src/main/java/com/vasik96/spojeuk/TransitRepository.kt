@@ -93,27 +93,64 @@ class TransitRepository(context: Context? = null) {
      * čeká na jeho konec (sledované spojení drží id spojů a zastávek ze současného jízdního řádu).
      */
     suspend fun applyStagedTimetable(): TimetableApply {
-        if (!store.hasPending()) return TimetableApply.NOTHING
+        if (!store.hasPending() && !store.hasPrepared()) return TimetableApply.NOTHING
         if (JourneyTracker.current.value != null) return TimetableApply.AFTER_TRACKING
         val r = store.applyPendingNow()
         return when (r.swap) {
-            TimetableStore.Swap.APPLIED -> {
-                quickStops = null
-                dataGeneration++
-                // starý jízdní řád ještě chvíli slouží rozběhnutým hledáním a párování, pak se zavře. Jen slabý odkaz:
-                // když ho už nikdo nedrží, GC ho uvolní hned (dva jízdní řády v paměti = ~300 MB haldy)
-                r.retired?.let { old ->
-                    val ref = java.lang.ref.WeakReference(old.timetable)
-                    scope.launch { kotlinx.coroutines.delay(RETIRE_DELAY_MS); ref.get()?.retire() }
-                }
-                TimetableApply.APPLIED
-            }
+            TimetableStore.Swap.APPLIED -> { afterSwap(r); TimetableApply.APPLIED }
             TimetableStore.Swap.NOTHING -> TimetableApply.NOTHING
-            TimetableStore.Swap.LOW_MEMORY, TimetableStore.Swap.FAILED -> TimetableApply.AFTER_RESTART
+            TimetableStore.Swap.LOW_MEMORY, TimetableStore.Swap.FAILED -> { stagedSwapGaveUp = true; TimetableApply.AFTER_RESTART }
         }
     }
 
-    fun hasStagedTimetable(): Boolean = store.hasPending()
+    /**
+     * Fáze 1 automatické výměny (IO, sekundy): nový jízdní řád se načte vedle starého, appka dál jede na starém.
+     * true = připravený, nasadí ho [commitPreparedTimetable].
+     */
+    suspend fun prepareStagedTimetable(): Boolean {
+        if (JourneyTracker.current.value != null) return false
+        if (store.hasPrepared() && !store.hasPending()) return true
+        if (stagedSwapGaveUp) return store.hasPrepared()
+        return when (store.preparePending()) {
+            TimetableStore.Swap.APPLIED -> true
+            TimetableStore.Swap.NOTHING -> false
+            TimetableStore.Swap.LOW_MEMORY, TimetableStore.Swap.FAILED -> { stagedSwapGaveUp = true; false }
+        }
+    }
+
+    /** Fáze 2: připravený jízdní řád okamžitě nasadit (bez čekání; volá se z hlavního vlákna, když nic není otevřené). */
+    fun commitPreparedTimetable(): Boolean {
+        if (JourneyTracker.current.value != null) return false
+        val r = store.commitPrepared()
+        if (r.swap != TimetableStore.Swap.APPLIED) return false
+        afterSwap(r)
+        return true
+    }
+
+    private fun afterSwap(r: TimetableStore.SwapResult) {
+        quickStops = null
+        dataGeneration++
+        // starý jízdní řád ještě chvíli slouží rozběhnutým hledáním a párování, pak se zavře. Jen slabý odkaz:
+        // když ho už nikdo nedrží, GC ho uvolní hned (dva jízdní řády v paměti = ~300 MB haldy)
+        r.retired?.let { old ->
+            val ref = java.lang.ref.WeakReference(old.timetable)
+            scope.launch { kotlinx.coroutines.delay(RETIRE_DELAY_MS); ref.get()?.retire() }
+        }
+    }
+
+    fun hasStagedTimetable(): Boolean = store.hasPending() || store.hasPrepared()
+
+    /**
+     * Výměna za běhu se nepovedla (málo paměti / chyba): automaticky se už nezkouší (každý pokus = plné GC, případně
+     * načtení druhého jízdního řádu až do nedostatku paměti); nasadí se při dalším startu, nebo po stažení novější.
+     */
+    @Volatile private var stagedSwapGaveUp = false
+
+    /** Připravený (stažený nebo už načtený) jízdní řád, který má smysl automaticky nasadit. */
+    fun canAutoApplyStaged(): Boolean = store.hasPrepared() || (store.hasPending() && !stagedSwapGaveUp)
+
+    /** Nový jízdní řád je už načtený a čeká jen na chvíli, kdy nic není otevřené (nasazení je pak okamžité). */
+    fun hasPreparedTimetable(): Boolean = store.hasPrepared()
 
     private fun onTimetableLoaded(tt: Timetable) {
         Log.i(TAG, "DB: hasGid=${tt.hasGid} trips=${tt.meta["trips"]} tag=${tt.meta["tag"]}")
@@ -274,6 +311,37 @@ class TransitRepository(context: Context? = null) {
         scope.launch {
             runCatching { store.stageUpdate() }.onFailure { Log.w(TAG, "aktualizace s trasami selhala: ${it.message}") }
         }
+    }
+
+    /**
+     * Častá kontrola jízdního řádu (jen malý gtfs.json, DB se stáhne jen při nové verzi). Na mobilních datech se nový
+     * stáhne, až když je ten v telefonu starší než [AutoUpdatePolicy.METERED_MAX_AGE_MS]. Vrací true, když se opravdu
+     * kontrolovalo (jinak se zkusí znovu na Wi-Fi); stažený čeká na nasazení ([applyStagedTimetable]).
+     */
+    suspend fun refreshTimetable(unmetered: Boolean): Boolean = withContext(Dispatchers.IO) {
+        if (store.isFirstRun()) return@withContext false
+        // připravený (ještě nenasazený) se na Wi-Fi může nahradit novějším; na mobilních datech stačí ten
+        if (store.hasPending() && !unmetered) return@withContext true
+        if (!unmetered && timetableAgeMs() < AutoUpdatePolicy.METERED_MAX_AGE_MS) return@withContext false
+        fun stagedTag() = if (store.hasPending()) runCatching { Timetable.readMeta(store.pendingFile)["tag"] }.getOrNull() else null
+        val before = stagedTag()
+        store.stageUpdateLight()
+        if (stagedTag() != before) stagedSwapGaveUp = false   // nová verze: zkusit nasadit znovu
+        if (store.hasPending()) {
+            // nový jízdní řád = nová id spojů vlaků/PID: k nim patří trasy ze stejného buildu
+            runCatching { trainShapes.sync(http, force = true) }
+            runCatching { pidShapes.sync(http, force = true) }
+        }
+        true
+    }
+
+    /** Stáří jízdního řádu v telefonu podle času sestavení (meta `built`), jinak podle souboru. */
+    private fun timetableAgeMs(now: Long = System.currentTimeMillis()): Long {
+        val built = store.meta()["built"]?.let { b ->
+            // `built` je pražský místní čas (build skript i import v telefonu)
+            runCatching { java.time.LocalDateTime.parse(b.take(19)).atZone(PRAGUE_ZONE).toInstant().toEpochMilli() }.getOrNull()
+        } ?: getLastTimetableUpdateMs().takeIf { it > 0 } ?: return Long.MAX_VALUE
+        return now - built
     }
 
     suspend fun autoUpdate(): Boolean = withContext(Dispatchers.IO) {

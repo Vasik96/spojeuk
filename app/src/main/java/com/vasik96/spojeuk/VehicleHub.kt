@@ -137,6 +137,14 @@ class VehicleHub(
     @Volatile
     private var lastSuccessMs = 0L
 
+    /** Od kdy dotazy na server v kuse selhávají (0 = poslední dotaz prošel). */
+    @Volatile
+    private var failingSinceMs = 0L
+
+    /** Kdy naposledy proběhl skutečný dotaz (na rozdíl od [lastFetchMs] ho změna sítě nenuluje). */
+    @Volatile
+    private var lastAttemptMs = 0L
+
     /** Kdy skončil poslední dotaz (úspěšný i neúspěšný); slouží k tomu, aby se souběžná volání nepřetáčela za sebou. */
     @Volatile
     private var lastFetchMs = 0L
@@ -235,6 +243,9 @@ class VehicleHub(
                 if (fleet !== Fleet.EMPTY) return@withLock fleet
                 if (snapshot == null && lastError != null) throw IllegalStateException(lastError)
             }
+            // dlouho žádný dotaz (appka byla na pozadí): starší selhání se do výpadku nepočítá, ať první selhání po
+            // návratu mapu nevyprázdní
+            if (lastAttemptMs > 0 && t - lastAttemptMs > FAIL_STREAK_GAP_MS) failingSinceMs = 0L
             try {
                 val raw = withContext(Dispatchers.IO) { api.fetch() }
                 // směry tisíců vozů mimo hlavní vlákno
@@ -244,16 +255,19 @@ class VehicleHub(
                 initialFetchDone = true
                 everSucceeded = true
                 lastSuccessMs = System.currentTimeMillis()
+                failingSinceMs = 0L
                 withContext(Dispatchers.Default) { rebuild(snap, System.currentTimeMillis()) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 lastError = e.message ?: e.javaClass.simpleName
+                if (failingSinceMs == 0L) failingSinceMs = System.currentTimeMillis()
                 Log.w(TAG, "dotaz na server poloh selhal: ${e.message}")
                 val old = snapshot ?: throw IllegalStateException(e.message ?: "Server poloh neodpovídá")
                 withContext(Dispatchers.Default) { rebuild(old, System.currentTimeMillis()) }
             } finally {
                 lastFetchMs = System.currentTimeMillis()
+                lastAttemptMs = lastFetchMs
             }
         }
     }
@@ -270,6 +284,9 @@ class VehicleHub(
 
     @Synchronized
     private fun rebuild(snap: ApiSnapshot, now: Long): Fleet {
+        // přepočet ze staré odpovědi (na pozadí po načtení jízdního řádu) doběhl až po novější: vozy by skočily zpět
+        // (identita, ne čas příjmu: hodiny telefonu se můžou posunout zpět)
+        if (snap !== snapshot) return fleet
         val result = build(snap, now)
         fleet = result
         _updates.tryEmit(Unit)
@@ -284,7 +301,10 @@ class VehicleHub(
         // server nedostupný: poslední polohy se drží jen krátce (KEEP_MS), pak se zahodí.
         // Považovat zdroje za zastaralé až po úspěšném prvním stažení nebo po selhání opakovaných pokusů při startu.
         val serverStale = initialFetchDone && (now - snap.receivedMs > SERVER_STALE_MS)
-        val dropped = now - snap.receivedMs > KEEP_MS
+        // Jedno selhání (po návratu z pozadí je poslední odpověď stará a spojení mrtvé) mapu nevyprázdní: zahodí se až
+        // po [FAIL_GRACE_MS] neúspěchů v kuse. Dřív vozy zmizely a o pár sekund později se objevily zpátky se skokem.
+        val failing = failingSinceMs
+        val dropped = now - snap.receivedMs > KEEP_MS && (failing == 0L || now - failing > FAIL_GRACE_MS)
 
         val vehicles = if (dropped) emptyList() else {
             val all = enrichedVehicles(snap, timetable())
@@ -381,6 +401,10 @@ class VehicleHub(
         const val SERVER_STALE_MS = 20_000L
         /** Jak dlouho se po výpadku serveru drží poslední polohy v paměti (krátký škytnutí sítě); pak se mapa vyprázdní. */
         const val KEEP_MS = 30_000L
+        /** Jak dlouho musí dotazy selhávat v kuse, než se zahodí polohy starší než [KEEP_MS]. */
+        const val FAIL_GRACE_MS = 15_000L
+        /** Mezera mezi dotazy, po které se dosavadní řada selhání nepočítá (polling stál, appka na pozadí). */
+        const val FAIL_STREAK_GAP_MS = 20_000L
 
         /** Názvy známých zdrojů, jen než přijde první odpověď serveru (seznam zdrojů je ze serveru). */
         val SOURCE_NAMES = linkedMapOf(

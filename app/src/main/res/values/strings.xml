@@ -12,7 +12,7 @@
     <string name="settings_language_system">Podle systému</string>
     <string name="settings_language_desc">Otevře systémové nastavení jazyka aplikace.</string>
     <string name="settings_hide_others">Skrýt ostatní vozidla na mapě</string>
-    <string name="settings_hide_others_desc">Při zobrazení konkrétního spoje na mapě skryje ostatní autobusy a vlaky, pokud byl autobus správně nalezen.</string>
+    <string name="settings_hide_others_desc">Při zobrazení trasy spoje nebo vozu na mapě skryje ostatní vozidla, pokud byl vůz správně nalezen.</string>
     <string name="settings_predict">Předpovídat plynulý pohyb autobusu</string>
     <string name="settings_predict_desc">Odhaduje plynulý pohyb vozidla mezi aktualizacemi dat. Pokud vůz 2 a více aktualizací stojí, zůstane stát na místě.</string>
     <string name="settings_compact_banner">Kompaktní banner mapy</string>

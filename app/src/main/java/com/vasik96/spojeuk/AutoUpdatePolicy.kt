@@ -60,7 +60,24 @@ class AutoUpdatePolicy(private val context: Context) {
     fun timetableStagedRecently(now: Long = System.currentTimeMillis()): Boolean =
         now - timetableStagedMs < INTERVAL_MS
 
+    /** Poslední kontrola, jestli na GitHubu není novější jízdní řád (jen malý gtfs.json; DB se stahuje při změně). */
+    var timetableCheckedMs: Long
+        get() = prefs.getLong("timetable_checked_ms", 0L)
+        set(v) = prefs.edit { putLong("timetable_checked_ms", v) }
+
+    fun timetableCheckDue(now: Long = System.currentTimeMillis()): Boolean =
+        now - timetableCheckedMs !in 0 until TIMETABLE_CHECK_MS
+
     companion object {
         const val INTERVAL_MS = 72L * 60 * 60 * 1000
+
+        /**
+         * Jízdní řád se na serveru staví denně a dopravci mezitím mění čísla vlaků (výluky, NAD: R14 jezdil jako 1333,
+         * od 2. 12. jako 101333). Appka s daty starými 3+ dny vlak podle čísla nenašla (bez linky i trasy), web ano.
+         */
+        const val TIMETABLE_CHECK_MS = 6L * 60 * 60 * 1000
+
+        /** Na mobilních datech (13 MB) se nový jízdní řád stáhne, až když je ten v telefonu takhle starý. */
+        const val METERED_MAX_AGE_MS = 2L * 24 * 60 * 60 * 1000
     }
 }
