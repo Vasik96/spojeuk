@@ -433,10 +433,16 @@ internal fun MapScreen(modifier: Modifier = Modifier, appState: SpojeAppState, a
     // (sledovaný spoj, klíč): sledovaný vůz se v rámci spoje mění jen navazováním (rematch), nikdy na jiný
     val lockedKeyMemo = remember { arrayOfNulls<Pair<Any?, String>>(1) }
     val lockedRef = appState.focusedTripRef
+    // Trasa je na mapě, ale vůz se teprve hledá (čeká se na polohy / párování): ostatní vozy se skryjí už teď,
+    // společně s objevením trasy, ne až po nalezení vozu. Nenajde-li se, hledání skončí a vozy se vrátí.
+    val routeShown = appState.tripRoute.isNotEmpty() || appState.tripRouteSegments.isNotEmpty()
+    val lookingForLocked = strictMode && hideOthers && locked == null && appState.focusTrip != null && routeShown
     val activeVehicles: List<Pair<String, Vehicle>> = remember(
-        keyed, strictMode, hideOthers, locked, mapCats, otherRides, lockedRef
+        keyed, strictMode, hideOthers, locked, mapCats, otherRides, lockedRef, lookingForLocked
     ) {
-        if (strictMode && hideOthers && locked != null) {
+        if (lookingForLocked) {
+            emptyList()
+        } else if (strictMode && hideOthers && locked != null) {
             // `locked` se mění hned s novou dávkou, `keyed` až po přiřazení klíčů na pozadí: u uid podle polohy ("p…")
             // se v mezikroku podle uid nenajde. Pak tentýž vůz podle čísla / spoje, jinak jeho dosavadní klíč. Dřív
             // náhradní klíč "locked_…": hub ho bral jako jiný vůz (zmizení, objevení jinde a návrat se skokem).
