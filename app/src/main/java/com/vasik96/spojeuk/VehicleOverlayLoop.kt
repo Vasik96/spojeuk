@@ -94,7 +94,9 @@ private suspend fun runVehicleLoop(
         val now = frameElapsedMs(ft)
         // Otevírá se panel vozu: jen levný posun vozů v záběru (bez tras, zastávek, štítků a vozů mimo záběr),
         // ať se vozy dál plynule hýbou a hlavní vlákno zůstane volné pro panel.
-        if (now - appState.vehicleSelectedAtMs < SHEET_OPEN_GRACE_MS) {
+        // Změněný seznam vozů (např. "Skrýt ostatní" po Zobrazit trasu ťuknuté hned po otevření panelu) se ale
+        // projeví hned plným krokem: dřív čekal na konec odkladu a vozy zmizely až chvíli po trase.
+        if (now - appState.vehicleSelectedAtMs < SHEET_OPEN_GRACE_MS && vehiclesOf() === lastVehicles) {
             // posun mapy během otevírání: záběr znovu (jen při změně kamery), ať se hýbou i vozy, které do něj vjely
             val camMoved = cam.lat != lastLat || cam.lng != lastLng || cam.zoom != lastZoom || cam.bearing != lastBearing
             if (camMoved && (cam.lat != graceLat || cam.lng != graceLng || cam.zoom != graceZoom || cam.bearing != graceBearing)) {

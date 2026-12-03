@@ -107,7 +107,9 @@ internal fun GoogleVehicleOverlay(
             val now = frameElapsedMs(ft)
             // Otevírá se panel vozu: jen levný posun vozů v záběru (bez tras, zastávek, štítků a vozů mimo záběr),
             // ať se vozy dál plynule hýbou a hlavní vlákno zůstane volné pro panel.
-            if (now - appState.vehicleSelectedAtMs < SHEET_OPEN_GRACE_MS) {
+            // Změněný seznam vozů (např. "Skrýt ostatní" po Zobrazit trasu ťuknuté hned po otevření panelu) se ale
+            // projeví hned plným krokem: dřív čekal na konec odkladu a vozy zmizely až chvíli po trase.
+            if (now - appState.vehicleSelectedAtMs < SHEET_OPEN_GRACE_MS && latestVehicles === lastVehicles) {
                 // posun mapy během otevírání: záběr znovu (jen při změně kamery), ať se hýbou i vozy, které do něj vjely
                 val gc = cameraPositionState.position
                 if (gc != lastCam && gc != graceCam) {
