@@ -821,6 +821,8 @@ class TransitRepository(context: Context? = null) {
      */
     private fun tripFallback(tt: Timetable, v: Vehicle): Int? =
         if (v.train) tt.findTrainTripIdAnyDay(v.cis)
+            // varianta vlaku (R 101322), která v JŘ není: trasa původního vlaku (1322)
+            ?: TrainVariants.baseTrainNo(v.cis)?.let { TripMatchers.byTrainVariant.match(v, tt)?.tid ?: tt.findTrainTripIdAnyDay(it) }
         else tt.locator.stickyTid(v)?.takeIf { tt.trips.has(it) }
             ?: tt.locator.matchByPosition(v, if (isDpmul(v)) DPMUL_AGENCY_KEYWORDS else emptyList())
             ?: tt.locator.nearestOnLine(v.line, v.lat, v.lng, maxStopDistance(v))

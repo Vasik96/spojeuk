@@ -36,6 +36,18 @@ object TripMatchers {
         tt.findTrainTripId(v.cis)?.let { TripMatchResult(it, exact = true) }
     }
 
+    /**
+     * Varianta vlaku (číslo + 100 000…, R 101322), která v jízdním řádu není: spoj původního čísla (1322), když
+     * dnes jede, jinak spoj stejné linky (R14) podle polohy a času. Odhad, ne přesná shoda.
+     */
+    val byTrainVariant = TripMatcher { v, tt ->
+        val base = TrainVariants.baseTrainNo(v.cis) ?: return@TripMatcher null
+        tt.findTrainTripId(base)?.let { return@TripMatcher TripMatchResult(it, exact = false) }
+        val line = tt.trainLine(v.cis)?.takeUnless { TrainVariants.isRaw(it) } ?: return@TripMatcher null
+        // cíl ze SŽ se píše jinak než v JŘ ("Ústí n.L. hl.n."), směr pozná postup po trase
+        tt.locator.matchByPosition(v.copy(line = line, destination = ""), emptyList())?.let { TripMatchResult(it, exact = false) }
+    }
+
     /** Zdroj číslo spoje nezná: hádá se podle linky, polohy u zastávky, času, směru a cíle. */
     fun byPosition(agencyKeywords: List<String> = emptyList()) = TripMatcher { v, tt ->
         tt.locator.matchByPosition(v, agencyKeywords)?.let { TripMatchResult(it, exact = false) }
@@ -52,6 +64,7 @@ object TripEnricher {
      */
     private fun match(v: Vehicle, tt: Timetable): TripMatchResult? = when {
         v.train -> TripMatchers.byTrainNumber.match(v, tt)
+            ?: if (TrainVariants.baseTrainNo(v.cis) != null) matchCached(v, tt, TripMatchers.byTrainVariant) else null
         else -> TripMatchers.byCisNumber.match(v, tt)
             ?: if (v.source == SourceIds.DPMUL || SourceIds.DPMUL in v.sources) dpmulMatcher.match(v, tt)
             else if (v.source == SourceIds.PID || SourceIds.PID in v.sources) matchCached(v, tt, pidMatcher)
