@@ -12,6 +12,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
 import java.util.zip.InflaterInputStream
 
 /** Release "shapes" ve tvém (veřejném) repozitáři, kam workflow Build shapes nahrává soubory. */
@@ -290,7 +291,7 @@ class ShapeStore(
         force: Boolean = false,
         forceDownload: Boolean = false,
     ): Boolean = withContext(Dispatchers.IO) {
-        syncLock.withLock {
+        lockFor(name).withLock {
             val now = System.currentTimeMillis()
             if (!force && !forceDownload && dbFile.exists() &&
                 now - checkedFile.lastModified() < 12 * 3600_000L
@@ -312,24 +313,11 @@ class ShapeStore(
 
             val tmp = File(dir, "$name.sqlite.tmp")
             try {
-                val md = MessageDigest.getInstance("SHA-256")
-                val req = Request.Builder().url("$SHAPES_BASE_URL/$name.sqlite").header("User-Agent", USER_AGENT).build()
-                http.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) error("shapes.sqlite HTTP ${resp.code}")
-                    val body = resp.body
-                    body.byteStream().use { input ->
-                        FileOutputStream(tmp).use { out ->
-                            val buf = ByteArray(65536)
-                            while (true) {
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                out.write(buf, 0, n)
-                                md.update(buf, 0, n)
-                            }
-                        }
-                    }
-                }
-                val sha = md.digest().joinToString("") { "%02x".format(it) }
+                // .sqlite.gz je o třetinu menší (shapes.sqlite 44 → 29 MB); starší release ho nemá → .sqlite.
+                // sha256 v $name.json je z rozbaleného souboru, takže platí pro obě varianty.
+                val sha = download(http, "$SHAPES_BASE_URL/$name.sqlite.gz", tmp, gzip = true)
+                    ?: download(http, "$SHAPES_BASE_URL/$name.sqlite", tmp, gzip = false)
+                    ?: error("$name.sqlite není v releasu")
                 if (sha != remote.optString("sha256")) {
                     error("sha256 nesedí (nahrává se nová verze?), zkusí se příště")
                 }
@@ -356,6 +344,29 @@ class ShapeStore(
         }
     }
 
+    /** Stáhne url do [to] (rozbalí gzip) a vrátí sha256 rozbaleného obsahu; null = soubor v releasu není (404). */
+    private fun download(http: OkHttpClient, url: String, to: File, gzip: Boolean): String? {
+        val md = MessageDigest.getInstance("SHA-256")
+        val req = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+        http.newCall(req).execute().use { resp ->
+            if (resp.code == 404) return null
+            if (!resp.isSuccessful) error("HTTP ${resp.code} ($url)")
+            val raw = resp.body.byteStream()
+            (if (gzip) GZIPInputStream(raw, 65536) else raw).use { input ->
+                FileOutputStream(to).use { out ->
+                    val buf = ByteArray(65536)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        md.update(buf, 0, n)
+                    }
+                }
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private fun httpGet(http: OkHttpClient, url: String): String {
         val req = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
         http.newCall(req).execute().use { resp ->
@@ -365,7 +376,9 @@ class ShapeStore(
     }
 
     companion object {
-        private val syncLock = Mutex()
+        // zámek na soubor (shapes / train_shapes / pid_shapes): různé soubory se stahují souběžně, stejný nikdy dvakrát naráz
+        private val syncLocks = HashMap<String, Mutex>()
+        private fun lockFor(name: String) = synchronized(syncLocks) { syncLocks.getOrPut(name) { Mutex() } }
 
         /** zlib( varint(počet) + zigzag-varint delty lat/lon v mikrostupních ), viz tools/build_shapes.py */
         fun decode(blob: ByteArray): List<Pair<Double, Double>> {

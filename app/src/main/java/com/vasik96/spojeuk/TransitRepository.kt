@@ -5,6 +5,8 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -429,12 +431,19 @@ class TransitRepository(context: Context? = null) {
     suspend fun updateShapes(log: (String) -> Unit = {}, forceDownload: Boolean = false): Boolean =
         withContext(Dispatchers.IO) {
             log(tr(R.string.dl_checking_shapes))
-            val updated = shapes.sync(http, force = true, forceDownload = forceDownload)
+            // tři soubory souběžně (autobusy, vlaky, PID); chyba autobusových se hlásí, ostatní jen do logu
+            val (updated, _) = coroutineScope {
+                val bus = async { shapes.sync(http, force = true, forceDownload = forceDownload) }
+                val others = listOf(trainShapes to "vlaků", pidShapes to "PID").map { (st, what) ->
+                    async {
+                        runCatching { st.sync(http, force = true, forceDownload = forceDownload) }
+                            .onFailure { Log.w(TAG, "sync tras $what selhal: ${it.message}") }
+                            .getOrDefault(false)
+                    }
+                }
+                bus.await() to others.awaitAll()
+            }
             if (updated) dataGeneration++   // trasy vozidel se přepočítají nad novými tvary
-            runCatching { trainShapes.sync(http, force = true, forceDownload = forceDownload) }
-                .onFailure { Log.w(TAG, "sync tras vlaků selhal: ${it.message}") }
-            runCatching { pidShapes.sync(http, force = true, forceDownload = forceDownload) }
-                .onFailure { Log.w(TAG, "sync tras PID selhal: ${it.message}") }
             autoPolicy?.lastShapesUpdateMs = System.currentTimeMillis()
             log(tr(if (updated) R.string.dl_shapes_updated else R.string.dl_shapes_current))
             updated
@@ -459,9 +468,13 @@ class TransitRepository(context: Context? = null) {
         log(tr(R.string.dl_step, 1, tr(R.string.dl_step_tt)))
         updateTimetable(log = { log(tr(R.string.dl_step, 1, it)) }, progress = { progress(0.05f + it * 0.5f) })
 
-        log(tr(R.string.dl_step, 2, tr(R.string.dl_step_shapes)))
+        // trasy (desítky MB) na pozadí: jízdní řád je hned použitelný, mapa do jejich stažení kreslí trasy přes OSRM
+        log(tr(R.string.dl_step, 2, tr(R.string.dl_shapes_background)))
         progress(0.6f)
-        updateShapes(log = { log(tr(R.string.dl_step, 2, it)) }, forceDownload = forceShapes)
+        scope.launch {
+            runCatching { updateShapes(forceDownload = forceShapes) }
+                .onFailure { Log.w(TAG, "trasy na pozadí selhaly: ${it.message}") }
+        }
 
         log(tr(R.string.dl_step, 3, tr(R.string.dl_step_rt)))
         progress(0.8f)
@@ -474,7 +487,6 @@ class TransitRepository(context: Context? = null) {
         val now = System.currentTimeMillis()
         autoPolicy?.let {
             it.lastTimetableUpdateMs = now
-            it.lastShapesUpdateMs = now
             it.lastRealtimeUpdateMs = now
             it.lastOsrmClearMs = now
             it.lastSuccessMs = now

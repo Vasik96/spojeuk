@@ -36,29 +36,33 @@ Polohy autobusů se zobrazují **živě**, včetně zpoždění, a nemizí, kdy�
 - Historie se ukládá **jen v zařízení**
 
 ### 🗺️ Živá mapa vozidel
-- Polohy autobusů na mapě Google, označené číslem linky; **červeně** při zpoždění nad 3 minuty
+- Polohy autobusů, MHD a vlaků na mapě (OpenStreetMap, Mapy.com nebo Google Maps), označené číslem linky; **červeně** při zpoždění nad 3 minuty
 - Detail vozidla: zpoždění, dopravce, **příští a konečná zastávka**, klimatizace, nízkopodlažnost
 - **Stáří polohy** u každého vozidla („Aktuální poloha" / „Poloha stará 2 min 10 s")
-- **Celá trasa spoje po silnicích** po klepnutí na vozidlo
+- **Celá trasa spoje** po klepnutí na vozidlo (předpočítané tvary tras, jinak dopočet po silnicích přes OSRM)
+- **Zastávky na mapě** s odjezdy (podle směru / nástupiště)
 - Upozornění, když zdroj dat nedodává víc než 18 vozidel najednou
 
 ---
 
 | Vrstva | Co dělá |
 |---|---|
-| `DukApi` | Fasáda: načtení jízdních řádů, hledání, polohy, trasy |
+| `TransitRepository` | Fasáda: načtení jízdních řádů, hledání, polohy, trasy, aktualizace dat |
+| `TimetableStore` | Stažení hotové databáze jízdních řádů (release `gtfs`), aktualizace na pozadí a nasazení bez restartu |
 | `Timetable` | Zastávky, spoje, kalendář provozu, párování vozidel se spoji |
 | `Net` / `Planner` | RAPTOR, sestavení spojení, stránkování po časových oknech |
-| `GtfsImporter` | Převod GTFS → kompaktní SQLite (časy jako BLOB) |
-| `RealtimeClient` | Stahování poloh, filtrování nesmyslných záznamů, držení posledních poloh |
-| `OsrmClient` | Trasy po silnicích, vzdálenosti po silnici, cache na disku |
+| `GtfsImporter` | Převod GTFS → kompaktní SQLite (časy jako BLOB); záloha, když hotová databáze není k dispozici |
+| `ShapeStore` | Předpočítané tvary tras (release `shapes`: autobusy, vlaky, PID), párování i pro spoje nové verze linky |
+| `StopMap` | Zastávky na mapě (sloučení nástupišť do míst, směry) a odjezdy |
+| `VehicleApi` | Stahování poloh, filtrování nesmyslných záznamů |
+| `OsrmClient` | Záložní trasy po silnicích, vzdálenosti po silnici, cache na disku |
 | `TripHistory` | Poslední jízdy pro předvyplnění |
-| `spoje-feed` | Volitelný server, který drží poslední polohy vozidel, když zdroj vypadne |
+| [`spojeuk-server`](https://github.com/Vasik96/spojeuk-server) | Server (Rust), který slučuje polohy z více zdrojů a drží poslední polohy, když zdroj vypadne |
 
 ### Proč vlastní server?
-Zdroj poloh občas **na desítky sekund až minuty vynechá vozidla**, hlavně MHD. Mobilní appka přitom neběží celý den, takže si výpadek nemá jak pamatovat. Malý server na VPS stahuje feed každých 10 s a vrací ho ve stejném formátu, jen vozidla, která zmizela, dál drží s poslední známou polohou (**MHD až 5 min, ostatní 3 min**) a u každého vozidla posílá stáří polohy. Appka tak ukáže nejaktuálnější možná data hned po otevření.
+Zdroj poloh občas **na desítky sekund až minuty vynechá vozidla**, hlavně MHD. Mobilní appka přitom neběží celý den, takže si výpadek nemá jak pamatovat. Malý server na VPS stahuje zdroje každých pár sekund a vrací ho ve stejném formátu, jen vozidla, která zmizela, dál drží s poslední známou polohou (**MHD až 5 min, ostatní 3 min**) a u každého vozidla posílá stáří polohy. Appka tak ukáže nejaktuálnější možná data hned po otevření.
 
-Když server nejde, appka se **automaticky přepne přímo na zdroj**.
+Když DNS adresy serveru nejde přeložit, appka použije poslední známou nebo záložní IP serveru.
 
 ---
 
@@ -66,10 +70,11 @@ Když server nejde, appka se **automaticky přepne přímo na zdroj**.
 
 | Data | Zdroj | Poznámka |
 |---|---|---|
-| Polohy a zpoždění | `tabule.portabo.cz` (GetTraffic) | Veřejný, **neoficiální**, bez podmínek použití, může se změnit |
-| Jízdní řády | Oficiální data [CIS JŘ](https://portal.cisjr.cz/pub/) (JDF + CZPTT), PID a IDS JMK GTFS přeložená kompilátorem [jrutil-rs](https://github.com/Sap1k/jrutil-rs): primárně hotové buildy [Sap1k/obehy](https://github.com/Sap1k/obehy), při jejich výpadku vlastní build ve [spojeuk-data](https://github.com/Vasik96/spojeuk-data) | Appka stahuje jen release `gtfs` ze spojeuk-data |
-| Trasy po silnicích | [OSRM](https://project-osrm.org/) (veřejné demo) a data OpenStreetMap | Profil pro auto, ne pro autobus; nezná skutečné objížďky dopravce |
-| Mapa | Google Maps | Potřebuje API klíč |
+| Polohy a zpoždění | `tabule.portabo.cz` (GetTraffic, DÚK) a další veřejné mapy dopravců (SŽ, DPMÚL, DPMD, IDOL, DPKV, PMDP, PID Golemio), sloučené na [spojeuk-server](https://github.com/Vasik96/spojeuk-server) | Většinou **neoficiální** zdroje bez podmínek použití, mohou se změnit |
+| Jízdní řády | Oficiální data [CIS JŘ](https://portal.cisjr.cz/pub/) (JDF + CZPTT), PID a IDS JMK GTFS přeložená kompilátorem [jrutil-rs](https://github.com/Sap1k/jrutil-rs): primárně hotové buildy [Sap1k/obehy](https://github.com/Sap1k/obehy), při jejich výpadku vlastní build ve [spojeuk-data](https://github.com/Vasik96/spojeuk-data) | Appka stahuje jen release `gtfs` ze spojeuk-data (hotová SQLite, ~15 MB), denně nový |
+| Trasy spojů | Předpočítané z jízdních řádů a OpenStreetMap při buildu dat (release `shapes` ve spojeuk-data, `.sqlite.gz`), s ručními úpravami | Stahují se na pozadí, jen když se změní |
+| Záložní trasy po silnicích | [OSRM](https://project-osrm.org/) (veřejné demo) a data OpenStreetMap | Jen pro spoje bez předpočítané trasy; profil pro auto, nezná objížďky |
+| Mapa | OpenStreetMap (MapLibre, styl CARTO), Mapy.com nebo Google Maps | Klíče v `local.properties` |
 
 > ⚠️ **Neoficiální projekt.** Aplikace nemá žádnou spojitost s Dopravou Ústeckého kraje, DPmÚL, CHAPS ani Ministerstvem dopravy. Data mohou být neúplná nebo zpožděná, na kritické cesty se spoléhej na oficiální zdroje.
 
@@ -80,26 +85,15 @@ Když server nejde, appka se **automaticky přepne přímo na zdroj**.
 ### Android appka
 
 1. Otevři projekt v **Android Studiu**
-2. Doplň svůj **Google Maps API klíč** (`com.google.android.geo.API_KEY` v `AndroidManifest.xml`) a klíč **nikdy necommituj**
-3. Nastav `FEED_URL` na svůj server, nebo ho nech prázdný a appka použije přímo zdroj poloh
-4. Pro offline start přibal databázi jízdních řádů jako `app/src/main/assets/static.sqlite`. Pokud chybí, stáhne se při prvním spuštění z GitHub release
+2. Do `local.properties` doplň klíče map podle toho, které chceš: `CARTO_API_KEY`, `MAPYCZ_API_KEY`, `MAPS_API_KEY` (Google). Klíče **nikdy necommituj**
+3. Adresa serveru s polohami je `SERVER_IP` v `Config.kt`
+4. Pro offline start přibal databázi jízdních řádů jako `app/src/main/assets/static.sqlite`. Pokud chybí, stáhne se při prvním spuštění z release `gtfs` ve [spojeuk-data](https://github.com/Vasik96/spojeuk-data)
 
-### Server `spoje-feed` (volitelné)
+### Server s polohami (volitelné)
 
-Stačí Python 3, bez dalších balíčků.
+Server je samostatný projekt [spojeuk-server](https://github.com/Vasik96/spojeuk-server) (Rust). Popis zdrojů, endpointů a proměnných prostředí je v hlavičce `src/main.rs`, příklad konfigurace v `env.example`.
 
-```bash
-sudo mkdir -p /opt/spoje-feed
-sudo cp server.py /opt/spoje-feed/
-sudo cp spoje-feed.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now spoje-feed
-
-curl -s http://127.0.0.1:8787/health
-```
-
-| Proměnná | Výchozí | Význam |
-|---|---|---|
+---|---|---|
 | `POLL_S` | `10` | Jak často stahovat zdroj (s) |
 | `HOLD_MHD_S` | `300` | Jak dlouho držet zmizelé MHD (s) |
 | `HOLD_OTHER_S` | `180` | Jak dlouho držet ostatní vozidla (s) |
@@ -115,17 +109,17 @@ Endpointy: `GET /traffic` (sloučený feed) a `GET /health` (stav).
 
 ## 🛠️ Technologie
 
-Kotlin · Jetpack Compose · Material 3 (Expressive) · Coroutines · OkHttp · SQLite · Google Maps Compose · Fused Location · OSRM · Python (server)
+Kotlin · Jetpack Compose · Material 3 (Expressive) · Coroutines · OkHttp · SQLite · MapLibre · Google Maps Compose · Fused Location · OSRM · Rust (server) · Python + GitHub Actions (data)
 
 ---
 
 ## 🗺️ Plány
 
-- [ ] Vlastní import oficiálních dat **CIS JŘ (JDF)** místo cizího GTFS buildu
-- [ ] Trasy **předpočítané při buildu** (vlastní OSRM / Valhalla) a uložené v databázi, bez dotazů na veřejný server
-- [ ] Automatická aktualizace jízdních řádů
+- [x] Vlastní import oficiálních dat **CIS JŘ** (záloha, když Oběhy nestaví)
+- [x] Trasy **předpočítané při buildu**, bez dotazů na veřejný server (OSRM jen jako záloha)
+- [x] Automatická aktualizace jízdních řádů
 - [ ] HTTPS pro feed server a rate limit
-- [ ] Odjezdy ze zastávky
+- [x] Odjezdy ze zastávky
 - [ ] Hledání podle poloh vozidel i s ohledem na objížďky (živá stopa vozidla přes plánovanou trasu)
 
 ---
