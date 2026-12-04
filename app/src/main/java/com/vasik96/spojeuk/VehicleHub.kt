@@ -353,7 +353,7 @@ class VehicleHub(
             quickEnriched = snap.vehicles.map { v ->
                 // SŽ dává v cis číslo vlaku; PID vlaky už linku mají
                 if (!v.train || v.source != SourceIds.TRAIN) v
-                else table[v.cis.trim().trimStart('0')]?.let { v.copy(line = it) } ?: v
+                else TrainVariants.lineFor(v.cis) { table[it] }?.let { v.copy(line = it) } ?: v
             }
             quickStamp = snap.receivedMs
             quickFor = table

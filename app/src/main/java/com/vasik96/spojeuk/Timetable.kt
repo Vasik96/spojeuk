@@ -337,6 +337,16 @@ class Timetable(val dbFile: File) {
         }
         tripsByKey = keyed
         tripsByTrain = trains
+
+        // varianty vlaků bez linky ("R 300941 (NAD)") dostanou linku původního čísla (R10 (NAD)), viz TrainVariants;
+        // původní čísla mají nejvýš 5 číslic, takže se přeznačením nemění a pořadí průchodu nevadí
+        val baseLines = HashMap<String, String>()
+        for (id in trains) {
+            val l = table.line[id]!!
+            if (!TrainVariants.isRaw(l)) continue
+            val nl = TrainVariants.resolve(l, numCol[id]!!) { b -> baseLines[b] ?: trainLineOf(b)?.also { baseLines[b] = it } }
+            if (nl != l) table.line[id] = nl
+        }
     }
 
     /** Spoje se stejným (cis, num) z [tripsByKey] (v pořadí id), nebo null. */
@@ -489,11 +499,22 @@ class Timetable(val dbFile: File) {
         }
     }
 
-    /** Linka vlaku podle čísla (S88, U5, …), i když spoj teď nejede. */
-    fun trainLine(trainNumber: String): String? {
-        val n = trainNumber.trim().trimStart('0')
-        if (n.isEmpty()) return null
-        return trainRange(n)?.asList()?.firstNotNullOfOrNull { trips.lineOf(it)?.takeIf { l -> l.isNotBlank() && l != "?" } }
+    /**
+     * Linka vlaku podle čísla (S88, U5, …), i když spoj teď nejede. Varianta (číslo + 100 000…), která v jízdním
+     * řádu není, dostane linku původního vlaku: R 101322 → R14 (TrainVariants).
+     */
+    fun trainLine(trainNumber: String): String? = TrainVariants.lineFor(trainNumber, ::trainLineOf)
+
+    /** Linka spojů s číslem vlaku [n]: první skutečná (ne surové "Os 6805"), jinak první platná. */
+    private fun trainLineOf(n: String): String? {
+        var raw: String? = null
+        for (id in trainRange(n) ?: return null) {
+            val l = trips.lineOf(id) ?: continue
+            if (l.isBlank() || l == "?") continue
+            if (!TrainVariants.isRaw(l)) return l
+            if (raw == null) raw = l
+        }
+        return raw
     }
 
     /**
@@ -512,7 +533,12 @@ class Timetable(val dbFile: File) {
                 val id = ids[j]
                 if (trips.num[id] != num) break
                 val line = trips.line[id]!!
-                if (!found && line.isNotBlank() && line != "?") { out[num.trimStart('0')] = line; found = true }
+                // skutečná linka má přednost před surovým "Os 6805" (to se nechá jen, když jiná není)
+                if (!found && line.isNotBlank() && line != "?") {
+                    val key = num.trimStart('0')
+                    if (key !in out) out[key] = line
+                    if (!TrainVariants.isRaw(line)) { out[key] = line; found = true }
+                }
                 j++
             }
             i = j
