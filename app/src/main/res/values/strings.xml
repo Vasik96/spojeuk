@@ -426,7 +426,7 @@
     <string name="about_license">Licence</string>
     <string name="about_license_desc">MIT License, © 2026 Vasik96</string>
     <string name="about_data">Data a mapy</string>
-    <string name="about_data_timetables">Jízdní řády: oficiální data CIS JŘ, JDF (autobusy) a CZPTT (vlaky), přeložená kompilátorem jrutil-rs ve spojeuk-data.</string>
+    <string name="about_data_timetables">Jízdní řády: oficiální data CIS JŘ, JDF (autobusy) a CZPTT (vlaky), z projektu Sap1k/obehy (při jeho výpadku z vlastního buildu), upravená ve spojeuk-data.</string>
     <string name="about_data_vehicles">Polohy vozidel: DÚK, DPMÚL, DPMD, PID, IDOL, PMDP, DPKV a Správa železnic.</string>
     <string name="about_data_maps">Mapové podklady: © přispěvatelé OpenStreetMap, © CARTO, © Seznam.cz (Mapy.com) a Google.</string>
     <string name="about_libs">Použité knihovny</string>

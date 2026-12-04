@@ -397,7 +397,7 @@
     <string name="about_license">License</string>
     <string name="about_license_desc">MIT License, © 2026 Vasik96</string>
     <string name="about_data">Data &amp; maps</string>
-    <string name="about_data_timetables">Timetables: official CIS JŘ data, JDF (buses) and CZPTT (trains), compiled with jrutil-rs in spojeuk-data.</string>
+    <string name="about_data_timetables">Timetables: official CIS JŘ data, JDF (buses) and CZPTT (trains), from the Sap1k/obehy project (or our own build when it is down), processed in spojeuk-data.</string>
     <string name="about_data_vehicles">Vehicle positions: DÚK, DPMÚL, DPMD, PID, IDOL, PMDP, DPKV and Správa železnic.</string>
     <string name="about_data_maps">Map data: © OpenStreetMap contributors, © CARTO, © Seznam.cz (Mapy.com) and Google.</string>
     <string name="about_libs">Open-source libraries</string>

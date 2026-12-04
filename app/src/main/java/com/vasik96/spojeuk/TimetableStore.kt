@@ -113,7 +113,7 @@ class TimetableStore(
 
     /**
      * Kontrola na pozadí: jen hotová DB z GitHubu (gtfs.json + ~13 MB), nikdy záložní import GTFS na telefonu
-     * (stovky MB a minuty CPU) ani Oběhy. Novější verze nahradí i už připravenou starší. Výjimka = nepovedlo se.
+     * (stovky MB a minuty CPU). Novější verze nahradí i už připravenou starší. Výjimka = nepovedlo se.
      */
     suspend fun stageUpdateLight() = withContext(Dispatchers.IO) {
         importLock.withLock { if (!downloadRegion(pendingFile, {}, {}, prebuiltOnly = true)) error("hotová DB není k dispozici") }
