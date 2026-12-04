@@ -91,17 +91,6 @@ internal class GoogleVehicleLayer(private val context: Context) {
     }
     var hl = -1                      // index zvýrazněného vozidla (kreslí se poslední), -1 = žádné
         private set
-    /**
-     * Rozestoupení překrývajících se štítků ([LabelSpread]): posun v px obrazovky pro vozidlo s indexem i. Počítá
-     * [DotPainter] při kreslení (zná kameru), čte i [hitTest]. Platí pro dávku [batchVersion].
-     */
-    var spreadX = FloatArray(0)
-    var spreadY = FloatArray(0)
-    /** Pořadí kreslení vozidel: vozy na jednom místě za sebou, zadní dřív (prvních [count] indexů). */
-    var spreadOrder = IntArray(0)
-    /** Zvýší se s každou novou dávkou vozidel (jiné pořadí / indexy) => rozestoupení se spočítá znovu. */
-    var batchVersion = 0
-        private set
     // ── zastávky v záběru (kreslí je overlay pod vozidly) ──
     var stops: List<MapStop> = emptyList()
         private set
@@ -493,7 +482,6 @@ internal class GoogleVehicleLayer(private val context: Context) {
         if (moving.value != mv) moving.value = mv
         if (n > 0 && fade.startAppear()) fadeKick.intValue++
         labelsPending = pending
-        batchVersion++
         version.intValue++
         return pending
     }
@@ -552,9 +540,8 @@ internal class GoogleVehicleLayer(private val context: Context) {
             val b = label[i]
             val w = if (b != null) b.width / density / 2.0 else 6.0
             val h = if (b != null) b.height / density / 2.0 else 6.0
-            // + rozestoupený štítek (px obrazovky, y dolů)
-            val dx = (this.lng[i] - lng) / degPerDpLng + (if (i < spreadX.size) spreadX[i] / density else 0f)
-            val dy = (this.lat[i] - lat) / degPerDpLat - (if (i < spreadY.size) spreadY[i] / density else 0f)
+            val dx = (this.lng[i] - lng) / degPerDpLng
+            val dy = (this.lat[i] - lat) / degPerDpLat
             // dp, se slušnou rezervou na prst
             if (abs(dx) > w + (if (b != null) 4.0 else 6.0) || abs(dy) > h + (if (b != null) 3.0 else 6.0)) continue
             val v = vehicles[i] ?: continue

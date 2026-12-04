@@ -17,7 +17,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import com.google.maps.android.compose.CameraPositionState
-import kotlin.math.abs
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.ln
@@ -160,7 +159,6 @@ internal class DotPainter(private val context: Context) {
         val cx = w / 2.0
         val cy = h / 2.0
         val r = MAX_HALF_DP * density   // nejširší štítek / 2
-        ensureSpread(layer, density)
         val minX = -r; val maxX = w + r; val minY = -r; val maxY = h + r
 
         // zastávky nad vozidly, ale pod zvýrazněným vozidlem (vlak u nástupiště nesmí zakrýt zastávku)
@@ -237,8 +235,8 @@ internal class DotPainter(private val context: Context) {
         if (hl in 0 until n) {
             val dx = (wx[hl] + layer.vwx[hl] * ext - cwx) * world
             val dy = (wy[hl] + layer.vwy[hl] * ext - cwy) * world
-            val x = (dx * c + dy * s + cx).toFloat() + layer.spreadX[hl]
-            val y = (-dx * s + dy * c + cy).toFloat() + layer.spreadY[hl]
+            val x = (dx * c + dy * s + cx).toFloat()
+            val y = (-dx * s + dy * c + cy).toFloat()
             val bmp = labels[hl]
             if (bmp != null) {
                 canvas.drawBitmap(bmp, x - bmp.width / 2f, y - bmp.height / 2f, bmpPaint)
@@ -278,8 +276,6 @@ internal class DotPainter(private val context: Context) {
         val appearAt = layer.appearAt
         val labelAt = layer.labelAt
         val now = SystemClock.elapsedRealtime()
-        val spreadX = layer.spreadX
-        val spreadY = layer.spreadY
         for (b in batches) b.reset()
         val a255 = (alpha * 255f).toInt().coerceIn(0, 255)
         val translucent = a255 < 254
@@ -308,9 +304,7 @@ internal class DotPainter(private val context: Context) {
             }
             quad(canvas, bmp, x - bmp.width / 2f, y - bmp.height / 2f, ga)
         }
-        val order = layer.spreadOrder
-        for (t in 0 until n) {
-            val i = order[t]   // vozy na jednom místě za sebou: zadní dřív
+        for (i in 0 until n) {
             if (i == hl) continue
             val lb = labels[i]
             // průchod, do kterého vozidlo nepatří, nic nepočítá
@@ -321,9 +315,9 @@ internal class DotPainter(private val context: Context) {
             val mv = vwx[i] != 0.0 || vwy[i] != 0.0
             val dx = (wx[i] + vwx[i] * ext - cwx) * world
             val dy = (wy[i] + vwy[i] * ext - cwy) * world
-            // otočení mapy (bearing): bod na východě je při bearing 90° nahoře; + rozestoupený štítek
-            val x = (dx * c + dy * s + cx).toFloat() + spreadX[i]
-            val y = (-dx * s + dy * c + cy).toFloat() + spreadY[i]
+            // otočení mapy (bearing): bod na východě je při bearing 90° nahoře
+            val x = (dx * c + dy * s + cx).toFloat()
+            val y = (-dx * s + dy * c + cy).toFloat()
             // ořez před výběrem bitmapy (hranice nezávisí na bitmapě): tečka se hledá v cache jen pro viditelná vozidla
             if (x < minX || x > maxX || y < minY || y > maxY) continue
             // nové vozidlo se plynule objeví
@@ -355,44 +349,6 @@ internal class DotPainter(private val context: Context) {
         }
         bmpPaint.alpha = 255
         if (saved) canvas.restore()
-    }
-
-    // ── vozy na jednom místě za sebou (LabelSpread) ──
-    private var spVersion = -1
-    private var spDot = true
-    private var spDensity = 0f
-    private var spOy = FloatArray(0)
-    private var spZ = IntArray(0)
-
-    /**
-     * Vozy na stejném místě (vlaky ve stanici, autobusy na točně) za sebou ([LabelSpread]): svislé posuny do
-     * [GoogleVehicleLayer.spreadY] a pořadí kreslení do [GoogleVehicleLayer.spreadOrder]. Jen ve štítkovém režimu;
-     * skupiny podle polohy vozů, takže se znovu počítá jen s novou dávkou vozů a při přepnutí teček, ne při zoomu.
-     */
-    private fun ensureSpread(layer: GoogleVehicleLayer, density: Float) {
-        val n = layer.count
-        val dot = layer.fade.dotMode
-        if (layer.spreadX.size < n) {
-            val sz = n + n / 4 + 16
-            layer.spreadX = FloatArray(sz); layer.spreadY = FloatArray(sz); layer.spreadOrder = IntArray(sz); spVersion = -1
-        }
-        if (layer.batchVersion == spVersion && dot == spDot && density == spDensity) return
-        spVersion = layer.batchVersion; spDot = dot; spDensity = density
-        val oy = layer.spreadY
-        java.util.Arrays.fill(layer.spreadX, 0f)   // vodorovně se nic neposouvá
-        java.util.Arrays.fill(oy, 0f)
-        val order = layer.spreadOrder
-        for (i in 0 until n) order[i] = i
-        if (dot || n < 2) return   // tečky: žádný balíček
-        if (spOy.size < n) { val sz = n + n / 4 + 16; spOy = FloatArray(sz); spZ = IntArray(sz) }
-        LabelSpread.stack(n, layer.wx, layer.wy, STACK_STEP_DP * density.toDouble(), STACK_MAX_DP * density.toDouble(), spOy, spZ)
-        var maxZ = 0
-        for (i in 0 until n) { oy[i] = spOy[i]; if (spZ[i] > maxZ) maxZ = spZ[i] }
-        // pořadí kreslení podle místa v balíčku (stabilně, jinak beze změny): zadní vozy dřív
-        if (maxZ > 0) {
-            var t = 0
-            for (zz in 0..maxZ) for (i in 0 until n) if (spZ[i] == zz) order[t++] = i
-        }
     }
 
     /** Jeden obrázek do dávky s průhledností [alpha] (0..1). */
@@ -567,5 +523,3 @@ private fun itemProgress(now: Long, t0: Long): Float {
     val t = ((now - t0).toFloat() / ITEM_FADE_MS).coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
 }
-private const val STACK_STEP_DP = 5f     // posun dalšího vozu v balíčku vozů na jednom místě
-private const val STACK_MAX_DP = 15f      // balíček je nejvýš takhle vysoký (víc vozů = menší krok)
