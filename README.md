@@ -93,18 +93,6 @@ Když DNS adresy serveru nejde přeložit, appka použije poslední známou nebo
 
 Server je samostatný projekt [spojeuk-server](https://github.com/Vasik96/spojeuk-server) (Rust). Popis zdrojů, endpointů a proměnných prostředí je v hlavičce `src/main.rs`, příklad konfigurace v `env.example`.
 
----|---|---|
-| `POLL_S` | `10` | Jak často stahovat zdroj (s) |
-| `HOLD_MHD_S` | `300` | Jak dlouho držet zmizelé MHD (s) |
-| `HOLD_OTHER_S` | `180` | Jak dlouho držet ostatní vozidla (s) |
-| `BIND` | `127.0.0.1` | Adresa poslechu |
-| `PORT` | `8787` | Port |
-| `STATE_FILE` | `/var/lib/spoje-feed/state.json` | Uložený stav přežije restart |
-
-Endpointy: `GET /traffic` (sloučený feed) a `GET /health` (stav).
-
-> 🔒 Android od API 28 blokuje nešifrované HTTP. Pro veřejné použití dej před server reverzní proxy s HTTPS (např. Caddy), jinak povol HTTP jen pro svou adresu přes `network_security_config`.
-
 ---
 
 ## 🛠️ Technologie
