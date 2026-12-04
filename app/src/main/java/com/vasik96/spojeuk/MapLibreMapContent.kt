@@ -548,6 +548,7 @@ internal fun MapLibreScreenContent(
         val prep = withContext(Dispatchers.Default) {
             RoutePrep(
                 arrow = routeArrowBitmap(arrowArgb),
+                walkDot = if (walkList.isNotEmpty()) walkDotBitmap(context, tertiaryArgb) else null,
                 start = routeStartBitmap(context),
                 end = routeEndBitmap(context),
                 stop = if (stopDots.isNotEmpty()) routeStopBitmap(context, primaryColorArgb) else null,
@@ -558,7 +559,7 @@ internal fun MapLibreScreenContent(
                         addStringProperty("c", String.format("#%06X", argb and 0xFFFFFF))
                     }
                 },
-                // pěší trasa: čárkovaná linka s kulatými konci = tečky, kreslí GPU
+                // pěší trasa: plné kroužky podél linky (symboly), jako Dot() na Google mapě
                 walks = walkList.filter { it.points.size >= 2 }.map { w ->
                     Feature.fromGeometry(LineString.fromLngLats(w.points.map { Point.fromLngLat(it.second, it.first) }))
                 },
@@ -579,6 +580,7 @@ internal fun MapLibreScreenContent(
         style.addImage("route-arrow", prep.arrow)
         style.addImage("route-start", prep.start)
         style.addImage("route-end", prep.end)
+        prep.walkDot?.let { style.addImage("walk-dot", it) }
         if (prep.lines.isNotEmpty()) {
             style.addSource(GeoJsonSource("route-src", FeatureCollection.fromFeatures(prep.lines)))
             addBelowMarkers(
@@ -595,12 +597,15 @@ internal fun MapLibreScreenContent(
             style.addSource(GeoJsonSource("walk-src", FeatureCollection.fromFeatures(prep.walks)))
             addBelowMarkers(
                 style,
-                LineLayer("walk-dots", "walk-src").withProperties(
-                    PropertyFactory.lineColor(tertiaryArgb),
-                    PropertyFactory.lineWidth(14f / density),
-                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                    PropertyFactory.lineDasharray(arrayOf(0.01f, 2f))
+                // čárkovaná linka s kulatými konci nedává v MapLibre kroužky (konce čárek se kreslí jako ovály /
+                // obdélníky), proto kroužky jako symboly: rozestup v pixelech obrazovky jako Dot() + Gap(14) Googlu
+                SymbolLayer("walk-dots", "walk-src").withProperties(
+                    PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE),
+                    PropertyFactory.symbolSpacing(WALK_DOT_SPACING_PX / density),
+                    PropertyFactory.iconImage("walk-dot"),
+                    PropertyFactory.iconAllowOverlap(true),
+                    PropertyFactory.iconIgnorePlacement(true),
+                    PropertyFactory.iconPadding(0f),
                 )
             )
         }
@@ -696,6 +701,19 @@ private fun softenDark(style: Style) {
     }
 }
 
+/** Pěší trasa: průměr kroužku a rozestup středů v px (jako Google Polyline width 14 + Dot() + Gap(14f)). */
+private const val WALK_DOT_PX = 14
+private const val WALK_DOT_SPACING_PX = 28f
+
+/** Plný kroužek pěší trasy; hustota bitmapy = hustota displeje, takže se kreslí přesně [WALK_DOT_PX] px. */
+private fun walkDotBitmap(context: android.content.Context, color: Int): Bitmap {
+    val size = WALK_DOT_PX + 2   // okraj pro vyhlazení
+    val bitmap = createBitmap(size, size)
+    bitmap.density = context.resources.displayMetrics.densityDpi
+    Canvas(bitmap).drawCircle(size / 2f, size / 2f, WALK_DOT_PX / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+    return bitmap
+}
+
 internal fun routeArrowBitmap(color: Int): Bitmap {
     val size = 96
     val bitmap = createBitmap(size, size)
@@ -741,7 +759,7 @@ private fun setRouteOpacity(style: Style, a: Float, ms: Long) {
 private fun removeRouteLayers(style: Style) {
     listOf("route-ends", "route-stops", "route-arrows", "walk-dots", "route-line").forEach { style.removeLayer(it) }
     listOf("ends-src", "stops-src", "arrows-src", "walk-src", "route-src").forEach { style.removeSource(it) }
-    listOf("route-arrow", "route-start", "route-end", "route-stop").forEach { style.removeImage(it) }
+    listOf("route-arrow", "route-start", "route-end", "route-stop", "walk-dot").forEach { style.removeImage(it) }
 }
 
 private fun List<LatLng>.toLineString() =
@@ -771,7 +789,7 @@ private class DrawnRoute { var route: List<LatLng>? = null }
 
 /** Vše pro vrstvy trasy, připravené na pozadí (vrstvy se pak vyměňují naráz). */
 private class RoutePrep(
-    val arrow: Bitmap, val start: Bitmap, val end: Bitmap, val stop: Bitmap?,
+    val arrow: Bitmap, val start: Bitmap, val end: Bitmap, val stop: Bitmap?, val walkDot: Bitmap?,
     val lines: List<Feature>, val walks: List<Feature>, val arrowLine: Feature, val stops: List<Feature>,
     val ends: List<Feature>,
 )
