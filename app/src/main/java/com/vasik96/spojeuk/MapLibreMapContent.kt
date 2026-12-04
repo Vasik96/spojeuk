@@ -113,8 +113,15 @@ internal fun frameElapsedMs(frameNanos: Long): Long =
 
 /** Prolnutí zastávek při objevení / zmizení (ms). */
 internal const val STOP_FADE_MS = 250L
+/**
+ * Průhlednost skrytých zastávek. Ne 0: vrstvu s nulovou průhledností MapLibre vůbec nevykresluje, a tak pro ni ani
+ * nenačítá dlaždice. První přiblížení po startu appky by pak teprve začalo řezat ~70 tis. zastávek do dlaždic,
+ * prolnutí by mezitím doběhlo a ikony naskočily najednou. 1 % na mapě vidět není; nad zoomem minZoom vrstvy
+ * se dlaždice připraví předem (pod ním se vrstva nezpracovává vůbec).
+ */
+private const val STOP_HIDDEN_OPACITY = 0.01f
 /** Nejdéle tak dlouho čeká první objevení zastávek na hotové dlaždice (pak se ukážou i tak). */
-private const val STOP_FIRST_REVEAL_MAX_MS = 1500L
+private const val STOP_FIRST_REVEAL_MAX_MS = 4000L
 /** O kolik úrovní pod hranicí zobrazení zastávek se jejich vrstva MapLibre ještě zpracovává (doznění). */
 private const val STOP_LAYER_MIN_ZOOM_MARGIN = 0.6
 
@@ -223,9 +230,20 @@ internal fun MapLibreScreenContent(
     // zastávky: všechny ve zdroji mapy; viditelnost podle zoomu hlídá pohyb kamery (viz syncStopVisibility)
     val latestStopIndex by rememberUpdatedState(stopIndex)
     val stopVis = remember { StopVisibility() }
-    /** Odložené první objevení zastávek (viz [syncStopVisibility]). */
-    fun revealStops(m: MapLibreMap) {
+    /**
+     * Odložené první objevení zastávek (viz [syncStopVisibility]): až MapLibre zastávky opravdu vykresluje
+     * (zatím s průhledností [STOP_HIDDEN_OPACITY]), jinak nejpozději po [STOP_FIRST_REVEAL_MAX_MS] ([force]).
+     */
+    fun revealStops(m: MapLibreMap, force: Boolean = false) {
         if (!stopVis.pending) return
+        if (!force) {
+            val rendered = runCatching {
+                m.queryRenderedFeatures(
+                    android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat()), STOPS_LAYER
+                ).isNotEmpty()
+            }.getOrDefault(true)
+            if (!rendered) return
+        }
         stopVis.pending = false
         stopVis.awaitingTiles = false
         if (stopVis.shown != true) return
@@ -239,17 +257,17 @@ internal fun MapLibreScreenContent(
         val layer = st.getLayer(STOPS_LAYER) as? SymbolLayer ?: return
         stopVis.shown = show
         if (show && stopVis.awaitingTiles) {
-            // Poprvé (nová data zastávek) MapLibre teprve řeže GeoJSON do dlaždic: prolnutí by doběhlo naprázdno
-            // a ikony by pak naskočily najednou. Průhlednost se zvedne až v prvním úplně vykresleném snímku
-            // (dlaždice zastávek hotové), nejpozději po STOP_FIRST_REVEAL_MAX_MS.
+            // Poprvé (nová data zastávek, typicky pár sekund po startu appky, když se dočte jízdní řád) MapLibre
+            // teprve parsuje GeoJSON a řeže ho do dlaždic: prolnutí by doběhlo naprázdno a ikony by pak naskočily
+            // najednou. Průhlednost se zvedne, až se zastávky opravdu vykreslují (viz revealStops).
             if (!stopVis.pending) {
                 stopVis.pending = true
-                mapView.postDelayed({ revealStops(m) }, STOP_FIRST_REVEAL_MAX_MS)
+                mapView.postDelayed({ revealStops(m, force = true) }, STOP_FIRST_REVEAL_MAX_MS)
             }
             return
         }
         stopVis.pending = false
-        layer.setProperties(PropertyFactory.iconOpacity(if (show) 1f else 0f))
+        layer.setProperties(PropertyFactory.iconOpacity(if (show) 1f else STOP_HIDDEN_OPACITY))
     }
 
 
@@ -285,7 +303,7 @@ internal fun MapLibreScreenContent(
                     // overlay vozidel počítá s pohledem shora (jako Google mapa): bez náklonu
                     m.uiSettings.isTiltGesturesEnabled = false
                     m.addOnCameraMoveStartedListener { cameraMoving = true }
-                    mapView.addOnDidFinishRenderingFrameListener { fully, _, _ -> if (fully) revealStops(m) }
+                    mapView.addOnDidFinishRenderingFrameListener { _, _, _ -> if (stopVis.pending) revealStops(m) }
                     m.addOnCameraMoveListener {
                         camTick.longValue++
                         syncStopVisibility(m)   // přechod přes hranici zoomu: prolnutí hned, ne až po zastavení
@@ -442,7 +460,7 @@ internal fun MapLibreScreenContent(
                     PropertyFactory.iconImage(Expression.get("img")),
                     PropertyFactory.iconAllowOverlap(true),
                     PropertyFactory.iconIgnorePlacement(true),
-                    PropertyFactory.iconOpacity(0f),
+                    PropertyFactory.iconOpacity(STOP_HIDDEN_OPACITY),
                     PropertyFactory.iconSize(
                         Expression.interpolate(
                             Expression.linear(), Expression.zoom(),

@@ -476,7 +476,7 @@ internal fun MapScreen(modifier: Modifier = Modifier, appState: SpojeAppState, a
         value = null
         while (value == null) {
             value = runCatching { api.mapStops() }.getOrNull()
-            if (value == null) delay(3_000)
+            if (value == null) delay(500)   // jízdní řád se po startu dočítá na pozadí; zastávky hned, jak je
         }
     }
     // zastávky jdou vypnout v nastavení: bez indexu je obě mapy plynule skryjí a ťuknutí na ně nic neotevře
