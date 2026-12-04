@@ -711,7 +711,8 @@ class SpojeAppState(
                 stopsLoading = false
                 applied
             }.onSuccess { applied ->
-                updateSuccess = withApplyNote(tr(R.string.upd_all_ok), applied)
+                val ok = if (api.shapesInBackground.value) R.string.upd_all_ok_shapes_bg else R.string.upd_all_ok
+                updateSuccess = withApplyNote(tr(ok), applied)
                 updateStatusMessage = null
                 onSuccess()
             }.onFailure {

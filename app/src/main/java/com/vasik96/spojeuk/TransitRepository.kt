@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -86,6 +88,10 @@ class TransitRepository(context: Context? = null) {
      */
     @Volatile var dataGeneration = 0
         private set
+
+    private val _shapesInBackground = MutableStateFlow(false)
+    /** Trasy spojů se právě stahují na pozadí (po "Aktualizovat vše"); nastavení to ukazuje u karty tras. */
+    val shapesInBackground: StateFlow<Boolean> = _shapesInBackground
 
     /** Výsledek nasazení nového jízdního řádu po aktualizaci (viz [applyStagedTimetable]). */
     enum class TimetableApply { APPLIED, NOTHING, AFTER_TRACKING, AFTER_RESTART }
@@ -471,9 +477,14 @@ class TransitRepository(context: Context? = null) {
         // trasy (desítky MB) na pozadí: jízdní řád je hned použitelný, mapa do jejich stažení kreslí trasy přes OSRM
         log(tr(R.string.dl_step, 2, tr(R.string.dl_shapes_background)))
         progress(0.6f)
+        _shapesInBackground.value = true
         scope.launch {
-            runCatching { updateShapes(forceDownload = forceShapes) }
-                .onFailure { Log.w(TAG, "trasy na pozadí selhaly: ${it.message}") }
+            try {
+                runCatching { updateShapes(forceDownload = forceShapes) }
+                    .onFailure { Log.w(TAG, "trasy na pozadí selhaly: ${it.message}") }
+            } finally {
+                _shapesInBackground.value = false
+            }
         }
 
         log(tr(R.string.dl_step, 3, tr(R.string.dl_step_rt)))

@@ -114,6 +114,7 @@
     <string name="upd_applying">Loading the new timetable…</string>
     <string name="upd_note_after_tracking">The new timetable will be loaded when journey tracking ends.</string>
     <string name="upd_note_after_restart">The new timetable will be used after restarting the app.</string>
+    <string name="upd_all_ok_shapes_bg">Timetable updated, route shapes are downloading in the background.</string>
     <string name="upd_all_ok">All data has been downloaded and updated!</string>
     <string name="upd_failed">Update failed: %1$s</string>
     <string name="upd_tt_running">Updating timetables…</string>

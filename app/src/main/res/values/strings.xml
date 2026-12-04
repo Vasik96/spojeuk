@@ -115,6 +115,7 @@
     <string name="upd_applying">Načítám nový jízdní řád…</string>
     <string name="upd_note_after_tracking">Nový jízdní řád se načte po skončení sledování cesty.</string>
     <string name="upd_note_after_restart">Nový jízdní řád se použije po restartu aplikace.</string>
+    <string name="upd_all_ok_shapes_bg">Jízdní řád je aktualizovaný, trasy spojů se stahují na pozadí.</string>
     <string name="upd_all_ok">Všechna data byla úspěšně stažena a aktualizována!</string>
     <string name="upd_failed">Aktualizace selhala: %1$s</string>
     <string name="upd_tt_running">Aktualizuji jízdní řády…</string>

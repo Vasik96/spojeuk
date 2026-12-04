@@ -90,6 +90,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -718,10 +719,11 @@ private fun DataUpdatesScreen(
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val shapesBg by api.shapesInBackground.collectAsState()
     val timetableMeta = remember(appState.isUpdatingData) { api.getTimetableMeta() }
-    val shapesMeta = remember(appState.isUpdatingData) { api.getShapesMeta() }
+    val shapesMeta = remember(appState.isUpdatingData, shapesBg) { api.getShapesMeta() }
     val lastTimetableUpdate = remember(appState.isUpdatingData) { api.getLastTimetableUpdateMs() }
-    val lastShapesUpdate = remember(appState.isUpdatingData) { api.getLastShapesUpdateMs() }
+    val lastShapesUpdate = remember(appState.isUpdatingData, shapesBg) { api.getLastShapesUpdateMs() }
     val lastRealtimeUpdate = remember(appState.isUpdatingData) { api.getLastRealtimeUpdateMs() }
     val lastOsrmClear = remember(appState.isUpdatingData) { api.getLastOsrmClearMs() }
     val lastCompleteUpdate = remember(appState.isUpdatingData) { api.getLastCompleteUpdateMs() }
@@ -843,7 +845,7 @@ private fun DataUpdatesScreen(
             onClick = { appState.performUpdateTimetable(api, scope) }
         )
 
-        val shapesBadge = buildString {
+        val shapesBadge = if (shapesBg) tr(R.string.dl_shapes_background) + "…" else buildString {
             if (shapesMeta != null) append(tr(R.string.updates_badge_built, shapesMeta))
             if (lastShapesUpdate > 0L) {
                 if (isNotEmpty()) append(" • ")
@@ -859,7 +861,7 @@ private fun DataUpdatesScreen(
             infoBadge = shapesBadge,
             icon = Icons.Default.Route,
             buttonText = stringResource(R.string.updates_shapes_button),
-            enabled = !appState.isUpdatingData,
+            enabled = !appState.isUpdatingData && !shapesBg,
             onClick = { appState.performUpdateShapes(api, scope) }
         )
 
