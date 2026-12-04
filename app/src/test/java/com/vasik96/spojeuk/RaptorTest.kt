@@ -117,6 +117,33 @@ class RaptorTest {
     }
 
     @Test
+    fun walkToFirstStopShowsRideDepartureNotWalkStart() {
+        // jako Mírové nám. → pěšky 107 s na Hlavní nádraží, odtud spoj v 10:00: karta má ukázat 10:00, ne 09:58
+        val legs = raptor(listOf(line1), walks = listOf(Triple(F, A, 107))).search(listOf(F), setOf(C), t(9, 50)).single()
+        assertEquals("walk,ride", legs.kinds())
+        val times = journeyTimes(legs)
+        assertEquals(t(10, 0), times.departure)
+        assertEquals(t(10, 0) - 107, times.start)
+        assertEquals(t(10, 20), times.arrival)
+
+        // Journey jako z Net.buildJourney: zobrazený odjezd = spoj, řazení a doba od začátku chůze
+        val day = java.time.LocalDate.of(2026, 12, 7)
+        val j = Journey(
+            departure = hhmm(times.departure), arrival = hhmm(times.arrival),
+            line = "1", destination = "C", agency = "", trip = "10",
+            sortKey = times.start, rideSec = times.departure, day = day,
+        )
+        // vše zobrazované vychází z odjezdu spoje: "10:00 → 10:20 · 20 min", odpočet do 10:00
+        assertEquals("10:00", j.departure)
+        assertEquals(20, j.durationMinutes)
+        assertEquals(day.atTime(10, 0), j.rideDepDt)
+        // řazení / prune / další spojení dál od začátku chůze, příjezd beze změny
+        assertEquals(times.start, j.dep)
+        assertEquals(day.atStartOfDay().plusSeconds(times.start.toLong()), j.depDt)
+        assertEquals(times.start + 22 * 60, j.arr)     // arr = odchod + celá doba i s chůzí (9:58 → 10:20), jako dřív
+    }
+
+    @Test
     fun fasterConnectionWithTransferIsOfferedAfterDirectOne() {
         val slowDirect = pattern(intArrayOf(A, D), Trip(40, t(10, 0), t(11, 0)))
         val line2 = pattern(intArrayOf(B, D), Trip(20, t(10, 15), t(10, 30)))

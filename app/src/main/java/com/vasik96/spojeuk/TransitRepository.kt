@@ -718,6 +718,7 @@ class TransitRepository(context: Context? = null) {
             trip = t?.num?.ifBlank { null } ?: leg.tid.toString(),
             trip2 = null,
             sortKey = leg.dep,
+            rideSec = leg.dep,
             rawLegs = listOf(leg),
             transfers = 0,
             lines = listOf(line),

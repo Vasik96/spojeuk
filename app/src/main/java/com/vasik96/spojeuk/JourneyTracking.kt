@@ -367,7 +367,7 @@ class JourneyTrackingService : Service() {
             val n = NotificationCompat.Builder(this, CHANNEL_ALERTS)
                 .setSmallIcon(R.drawable.ic_stat_transit)
                 .setContentTitle(tr(R.string.track_alert_reroute_title))
-                .setContentText(tr(R.string.track_alert_reroute_text, lineName, stopLabel(fromStopName), hhmm(newJ.dep)))
+                .setContentText(tr(R.string.track_alert_reroute_text, lineName, stopLabel(fromStopName), hhmm(newJ.rideSec)))
                 .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)

@@ -10,7 +10,7 @@ private fun fmtMinutes(m: Long): String = when {
 }
 
 internal fun departsIn(j: Journey, now: LocalDateTime): String {
-    val secs = ChronoUnit.SECONDS.between(now, j.depDt)
+    val secs = ChronoUnit.SECONDS.between(now, j.rideDepDt)
     return when {
         secs > 0 -> tr(R.string.departs_in, fmtMinutes((secs + 59) / 60))   // zaokrouhlení nahoru
         secs > -60 -> tr(R.string.departs_now)
@@ -20,7 +20,7 @@ internal fun departsIn(j: Journey, now: LocalDateTime): String {
 
 /** Štítek dne, když spoj nejede dnes ("zítra", "pá 20. 11."); jinak null. */
 internal fun depDayLabel(j: Journey, now: LocalDateTime): String? {
-    val d = j.depDt.toLocalDate()
+    val d = j.rideDepDt.toLocalDate()
     val today = now.toLocalDate()
     return when (d) {
         today -> null

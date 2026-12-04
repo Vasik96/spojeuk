@@ -292,7 +292,7 @@ private fun TrackButton(j: Journey) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val tracked by JourneyTracker.current.collectAsState()
     val isThis = tracked?.key == j.key
-    val ended = remember(j.key) { j.depDt.plusMinutes(j.durationMinutes.toLong() + 5).isBefore(nowPrague()) }
+    val ended = remember(j.key) { j.rideDepDt.plusMinutes(j.durationMinutes.toLong() + 5).isBefore(nowPrague()) }
     if (ended && !isThis) return
     val permission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()

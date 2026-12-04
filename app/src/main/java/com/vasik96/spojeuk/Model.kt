@@ -104,19 +104,32 @@ data class Journey(
     var routeStops: List<String> = emptyList(),
     /** Živá zpoždění jízd v min (index v [rawLegs] → zpoždění), z doby hledání. */
     var legDelays: Map<Int, Int> = emptyMap(),
+    /**
+     * Odjezd prvního spoje podle JŘ (s od půlnoci [day]). Z něj vychází všechno, co uživatel vidí jako odjezd:
+     * čas na kartě, odpočet, štítek dne, doba trvání, "minulé" spojení. Úvodní chůze se do nich nepočítá
+     * (stejně jako chůze z GPS), ukazuje ji jen řádek "X min pěšky na …".
+     */
+    val rideSec: Int = sortKey,
 ) {
+    /** Odchod včetně úvodní chůze: jen pro řazení, [prune] a dohledávání dalších/dřívějších spojení. */
     val dep: Int get() = sortKey
-    val arr: Int get() = sortKey + durationMinutes * 60
+    val arr: Int get() = sortKey + totalMinutes * 60
     val isTransfer get() = transfers > 0
     val key get() = "$sortKey|$departure|$arrival|$line|$trip|$line2|$trip2|$transferAt|${lines.joinToString(",")}|$day"
-    val durationMinutes: Int
-        get() {
-            var duration = tm(arrival) - tm(departure)
-            if (duration < 0) duration += 1440
-            return duration
-        }
-    val arrivalKey get() = sortKey + durationMinutes
+    /** Zobrazená doba: od odjezdu spoje ([rideSec]) do příjezdu, bez úvodní chůze. */
+    val durationMinutes: Int get() = minutesUntilArrival(rideSec)
+    /** Celá doba od odchodu ([sortKey], i s úvodní chůzí) do příjezdu: jen pro [arr] a [arrivalKey]. */
+    private val totalMinutes: Int get() = minutesUntilArrival(sortKey)
+    private fun minutesUntilArrival(fromSec: Int): Int {
+        var duration = tm(arrival) - (fromSec / 60) % 1440
+        if (duration < 0) duration += 1440
+        return duration
+    }
+    val arrivalKey get() = sortKey + totalMinutes
+    /** Odchod včetně úvodní chůze: řazení, [prune], moreLater/moreEarlier. Pro zobrazení [rideDepDt]. */
     val depDt: LocalDateTime get() = day.atStartOfDay().plusSeconds(sortKey.toLong())
+    /** Odjezd prvního spoje (datum + čas): odpočet, štítek dne, "minulé" spojení. */
+    val rideDepDt: LocalDateTime get() = day.atStartOfDay().plusSeconds(rideSec.toLong())
 }
 
 data class VehicleTripInfo(val finalStop: String?, val nextStop: String?)

@@ -334,7 +334,7 @@ internal fun SpojeApp() {
         appState.legSheet = null   // po návratu z mapy se sheet jízdy nemá znovu objevit
         appState.hideUserWalk = hideUserWalk
         val bp = api.boardingPoint(journey)
-        val isPast = journey.depDt.isBefore(nowPrague())
+        val isPast = journey.rideDepDt.isBefore(nowPrague())
         val ref = TripRef(
             cis = journey.cis,
             trip = journey.trip,
@@ -343,7 +343,7 @@ internal fun SpojeApp() {
             boardLng = bp?.second,
             destination = journey.destination,
             isPast = isPast,
-            departureTimeMillis = journey.depDt
+            departureTimeMillis = journey.rideDepDt
                 .atZone(java.time.ZoneId.of("Europe/Prague"))
                 .toInstant()
                 .toEpochMilli(),

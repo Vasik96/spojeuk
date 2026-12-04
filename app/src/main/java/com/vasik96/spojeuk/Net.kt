@@ -176,8 +176,9 @@ class Net private constructor(
         val rides = legs.filter { it.kind == "ride" }
         val firstRide = rides.first()
         val firstWalk = legs.first().takeIf { it.kind == "walk" }
-        val dep = firstWalk?.dep ?: firstRide.dep          // odchod = začátek chůze
-        val arr = legs.maxOf { it.arr }
+        val times = journeyTimes(legs)
+        val dep = times.start                              // odchod = začátek chůze (řazení, odpočet, sortKey)
+        val arr = times.arrival
 
         fun walkMin(l: Leg) = (l.arr - l.dep + 59) / 60
 
@@ -227,7 +228,8 @@ class Net private constructor(
         val trip2Str = if (rides.size > 1) (tt.trips[rides[1].tid]?.num?.ifBlank { rides[1].tid.toString() } ?: rides[1].tid.toString()) else null
 
         return Journey(
-            departure = hhmm(dep),
+            departure = hhmm(times.departure),
+            rideSec = times.departure,
             arrival = hhmm(arr),
             line = line1,
             line2 = line2,
@@ -253,6 +255,19 @@ class Net private constructor(
             transferList = transferList
         )
     }
+}
+
+/**
+ * Časy spojení z úseků (s od půlnoci): [start] = odchod, u pěšího úseku na začátku už začátek chůze
+ * (řazení, odpočet "za X min", [Journey.sortKey]); [departure] = odjezd prvního spoje podle JŘ, ten se
+ * ukazuje jako čas odjezdu; [arrival] = příjezd do cíle.
+ */
+internal class JourneyTimes(val start: Int, val departure: Int, val arrival: Int)
+
+internal fun journeyTimes(legs: List<Leg>): JourneyTimes {
+    val firstRide = legs.first { it.kind == "ride" }
+    val start = legs.first().takeIf { it.kind == "walk" }?.dep ?: firstRide.dep
+    return JourneyTimes(start = start, departure = firstRide.dep, arrival = legs.maxOf { it.arr })
 }
 
 /**
