@@ -67,7 +67,7 @@ Když server nejde, appka se **automaticky přepne přímo na zdroj**.
 | Data | Zdroj | Poznámka |
 |---|---|---|
 | Polohy a zpoždění | `tabule.portabo.cz` (GetTraffic) | Veřejný, **neoficiální**, bez podmínek použití, může se změnit |
-| Jízdní řády | GTFS sestavené projektem [Sap1k/obehy](https://github.com/Sap1k/obehy) z dat CIS JŘ | Závislost na cizím buildu, viz plány |
+| Jízdní řády | Oficiální data [CIS JŘ](https://portal.cisjr.cz/pub/) (JDF + CZPTT), PID a IDS JMK GTFS, přeložená kompilátorem [jrutil-rs](https://github.com/Sap1k/jrutil-rs) ve [spojeuk-data](https://github.com/Vasik96/spojeuk-data) | Appka stahuje jen release `gtfs` ze spojeuk-data |
 | Trasy po silnicích | [OSRM](https://project-osrm.org/) (veřejné demo) a data OpenStreetMap | Profil pro auto, ne pro autobus; nezná skutečné objížďky dopravce |
 | Mapa | Google Maps | Potřebuje API klíč |
 
@@ -134,4 +134,4 @@ Kotlin · Jetpack Compose · Material 3 (Expressive) · Coroutines · OkHttp · 
 
 Licence: [MIT](LICENSE)
 
-Díky patří projektu [obehy.cz / Sap1k](https://github.com/Sap1k/obehy) za zpracování jízdních řádů, přispěvatelům [OpenStreetMap](https://www.openstreetmap.org/copyright) a otevřeným datům CIS JŘ.
+Díky patří projektům [JrUtil](https://gitlab.com/dvdkon/jrutil) a [obehy.cz / Sap1k](https://github.com/Sap1k/obehy) (jrutil-rs, jrunify-ext-geodata) za zpracování jízdních řádů, přispěvatelům [OpenStreetMap](https://www.openstreetmap.org/copyright) a otevřeným datům CIS JŘ.

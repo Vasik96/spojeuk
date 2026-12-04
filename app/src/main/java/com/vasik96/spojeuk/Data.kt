@@ -5,7 +5,6 @@ import android.database.sqlite.SQLiteStatement
 import java.io.BufferedInputStream
 import java.io.Closeable
 import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStream
 import java.util.zip.ZipFile
 
@@ -13,59 +12,6 @@ import java.util.zip.ZipFile
 // Pomocné funkce (intArrayToBytes, nowPrague) jsou v Util.kt.
 // parseTsec už se nepoužívá, časy se parsují přímo z bajtů (parseTimeSec níže).
 // Párování vlakových stanic s autobusovými zastávkami je v StationPairing.kt.
-
-// ───────────────────────── Tar ─────────────────────────
-
-object TarUtils {
-    /** Streamuje gtfs.zip z tarInputStream přímo do souboru na disku */
-    fun streamGtfsZipToFile(tarInputStream: InputStream, destZipFile: File): Boolean {
-        destZipFile.delete()
-        val buffer = ByteArray(32768)
-        val bis = BufferedInputStream(tarInputStream, 32768)
-        val copyBuf = ByteArray(32768)
-
-        while (true) {
-            var read = 0
-            while (read < 512) {
-                val r = bis.read(buffer, read, 512 - read)
-                if (r < 0) return false
-                read += r
-            }
-            if (buffer.all { it == 0.toByte() }) return false
-
-            val fileName = String(buffer, 0, 100, Charsets.US_ASCII).trimEnd('\u0000', ' ')
-            val sizeOctal = String(buffer, 124, 12, Charsets.US_ASCII).trim('\u0000', ' ')
-            val size = sizeOctal.toLongOrNull(8) ?: 0L
-            val padding = ((512 - (size % 512)) % 512).toInt()
-
-            if (fileName.endsWith("gtfs.zip")) {
-                FileOutputStream(destZipFile).use { fos ->
-                    var remaining = size
-                    while (remaining > 0) {
-                        val toRead = minOf(remaining, copyBuf.size.toLong()).toInt()
-                        val r = bis.read(copyBuf, 0, toRead)
-                        if (r < 0) break
-                        fos.write(copyBuf, 0, r)
-                        remaining -= r
-                    }
-                }
-                return true
-            } else {
-                var remaining = size + padding
-                while (remaining > 0) {
-                    val skip = bis.skip(remaining)
-                    if (skip <= 0) {
-                        val r = bis.read(copyBuf, 0, minOf(remaining, copyBuf.size.toLong()).toInt())
-                        if (r < 0) break
-                        remaining -= r
-                    } else {
-                        remaining -= skip
-                    }
-                }
-            }
-        }
-    }
-}
 
 // ───────────────────────── Rychlé CSV (bez alokací na řádek) ─────────────────────────
 

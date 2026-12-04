@@ -7,15 +7,9 @@ val APP_VERSION: String get() = BuildConfig.VERSION_NAME
 
 val USER_AGENT = "spojeuk/$APP_VERSION (Android)"
 
-// ── jízdní řády (GTFS z Sap1k/obehy) ──
-const val RELEASES_API = "https://api.github.com/repos/Sap1k/obehy/releases/latest"
-const val ASSET_NAME = "jdf-filtered.tar"
-
-/** Předpočítané GTFS jen pro oblast (workflow region-gtfs.yml ve spojeuk-data): ~5 MB místo ~120 MB. */
+// ── jízdní řády: jediný zdroj je release "gtfs" ve spojeuk-data ──
+/** Hotová databáze a GTFS zipy (workflow region-gtfs.yml ve spojeuk-data). */
 const val REGION_BASE_URL = "https://github.com/Vasik96/spojeuk-data/releases/download/gtfs"
-
-/** Vlaky (CZPTT) z téhož releasu: linky S1/R22, čísla vlaků a tvary tras. Stahuje se jen gtfs.zip uvnitř. */
-const val RAIL_ASSET_NAME = "czptt.tar"
 
 // ── vyhledávání spojení ──
 const val FOOT_MAX_M = 250.0          // max. pěší přesun mezi zastávkami

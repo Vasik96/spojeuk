@@ -237,9 +237,6 @@
     <string name="dl_downloading_file">Downloading %1$s (%2$d MB)…</string>
     <string name="dl_downloading_tt_progress">Downloading timetables… %1$d / %2$s MB</string>
     <string name="dl_checking_db">Checking the database…</string>
-    <string name="dl_checking_github">Checking the latest build on GitHub…</string>
-    <string name="dl_downloading_trains">Downloading trains (%1$s)…</string>
-    <string name="dl_unpacking">Unpacking GTFS…</string>
     <string name="imp_reading_stops">Reading stops…</string>
     <string name="imp_reading_stops_rail">Reading stops (trains)…</string>
     <string name="imp_stops_count">Stops: %1$d</string>
@@ -400,7 +397,7 @@
     <string name="about_license">License</string>
     <string name="about_license_desc">MIT License, © 2026 Vasik96</string>
     <string name="about_data">Data &amp; maps</string>
-    <string name="about_data_timetables">Timetables: JDF (buses) and CZPTT (trains) from the Sap1k/obehy project, preprocessed in spojeuk-data.</string>
+    <string name="about_data_timetables">Timetables: official CIS JŘ data, JDF (buses) and CZPTT (trains), compiled with jrutil-rs in spojeuk-data.</string>
     <string name="about_data_vehicles">Vehicle positions: DÚK, DPMÚL, DPMD, PID, IDOL, PMDP, DPKV and Správa železnic.</string>
     <string name="about_data_maps">Map data: © OpenStreetMap contributors, © CARTO, © Seznam.cz (Mapy.com) and Google.</string>
     <string name="about_libs">Open-source libraries</string>

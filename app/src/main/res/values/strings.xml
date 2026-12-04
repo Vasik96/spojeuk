@@ -250,9 +250,6 @@
     <string name="dl_downloading_file">Stahuji %1$s (%2$d MB)…</string>
     <string name="dl_downloading_tt_progress">Stahuji jízdní řády… %1$d / %2$s MB</string>
     <string name="dl_checking_db">Kontroluji databázi…</string>
-    <string name="dl_checking_github">Zjišťuji nejnovější build z GitHubu…</string>
-    <string name="dl_downloading_trains">Stahuji vlaky (%1$s)…</string>
-    <string name="dl_unpacking">Rozbaluji GTFS…</string>
     <string name="imp_reading_stops">Čtu zastávky…</string>
     <string name="imp_reading_stops_rail">Čtu zastávky (vlaky)…</string>
     <string name="imp_stops_count">Zastávek: %1$d</string>
@@ -429,7 +426,7 @@
     <string name="about_license">Licence</string>
     <string name="about_license_desc">MIT License, © 2026 Vasik96</string>
     <string name="about_data">Data a mapy</string>
-    <string name="about_data_timetables">Jízdní řády: JDF (autobusy) a CZPTT (vlaky) z projektu Sap1k/obehy, předzpracované ve spojeuk-data.</string>
+    <string name="about_data_timetables">Jízdní řády: oficiální data CIS JŘ, JDF (autobusy) a CZPTT (vlaky), přeložená kompilátorem jrutil-rs ve spojeuk-data.</string>
     <string name="about_data_vehicles">Polohy vozidel: DÚK, DPMÚL, DPMD, PID, IDOL, PMDP, DPKV a Správa železnic.</string>
     <string name="about_data_maps">Mapové podklady: © přispěvatelé OpenStreetMap, © CARTO, © Seznam.cz (Mapy.com) a Google.</string>
     <string name="about_libs">Použité knihovny</string>

@@ -10,7 +10,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import org.json.JSONArray
 import org.json.JSONObject
 import android.database.sqlite.SQLiteDatabase
 import java.io.File
@@ -23,7 +22,7 @@ import java.util.zip.GZIPInputStream
 class TimetableBundle(val timetable: Timetable, val planner: Planner)
 
 /**
- * Stará se o statickou databázi: kopie z assets při prvním startu, stažení a import GTFS z GitHubu,
+ * Stará se o statickou databázi: kopie z assets při prvním startu, stažení z releasu "gtfs" ve spojeuk-data,
  * a držení aktuálního [TimetableBundle].
  */
 class TimetableStore(
@@ -287,11 +286,8 @@ class TimetableStore(
     }
 
     private fun downloadAndImport(target: File, log: (String) -> Unit, progress: (Float) -> Unit) {
-        // rychlá cesta: malé předfiltrované zipy z mého GitHubu; když selže, stará cesta přes Oběhy
-        if (runCatching { downloadRegion(target, log, progress) }
-                .onFailure { Log.w(TAG, "region GTFS selhalo, jdu přes Oběhy: ${it.message}") }
-                .getOrDefault(false)) return
-        downloadFromObehy(target, log, progress)
+        // jediný zdroj: release "gtfs" ve spojeuk-data (hotová DB, jinak předfiltrované zipy)
+        if (!downloadRegion(target, log, progress)) error("release gtfs ve spojeuk-data nemá platný gtfs.json")
     }
 
     /** Vrací true i když je vše aktuální (nic se nestahuje). */
@@ -445,59 +441,6 @@ class TimetableStore(
             return true
         } finally {
             tmp.delete()   // po úspěšném přesunu už neexistuje
-        }
-    }
-
-    private fun downloadFromObehy(target: File, log: (String) -> Unit, progress: (Float) -> Unit) {
-        log(tr(R.string.dl_checking_github))
-        val release = JSONObject(open(RELEASES_API).use { it.body.string() })
-        val tag = release.optString("tag_name", "latest")
-        val assets = release.optJSONArray("assets") ?: JSONArray()
-        fun asset(name: String) = (0 until assets.length())
-            .map { assets.getJSONObject(it) }
-            .firstOrNull { it.optString("name") == name }
-
-        val busAsset = asset(ASSET_NAME) ?: error("Release $tag neobsahuje asset $ASSET_NAME")
-        val dir = dbFile.parentFile
-
-        val busZip = File(dir, "gtfs.zip")
-        log(tr(R.string.dl_downloading_file, ASSET_NAME, (busAsset.optLong("size") / 1048576).toInt()))
-        fetchGtfsZip(busAsset.getString("browser_download_url"), busZip, log)
-
-        // Vlaky jsou doplněk: když se nepovedou, appka zůstane s autobusy a příště to zkusí znovu.
-        val railZip = File(dir, "gtfs_rail.zip")
-        val railOk = asset(RAIL_ASSET_NAME)?.let { a ->
-            runCatching {
-                log(tr(R.string.dl_downloading_trains, RAIL_ASSET_NAME))
-                fetchGtfsZip(a.getString("browser_download_url"), railZip, log)
-                railZip.exists()
-            }.getOrElse {
-                Log.w(TAG, "vlaky se nepodařilo stáhnout: ${it.message}")
-                railZip.delete()
-                false
-            }
-        } ?: false.also { Log.w(TAG, "release $tag nemá $RAIL_ASSET_NAME") }
-
-        val feeds = buildList {
-            add(GtfsFeed(busZip, rail = false))
-            if (railOk) add(GtfsFeed(railZip, rail = true))
-        }
-        try {
-            GtfsImporter(target).importGtfs(feeds, tag, log, progress)
-        } finally {
-            busZip.delete()
-            railZip.delete()
-        }
-    }
-
-    /** Streamuje tar z GitHubu a vytáhne z něj gtfs.zip (zbytek, třeba parquet, se nestahuje). */
-    private fun fetchGtfsZip(url: String, dest: File, log: (String) -> Unit) {
-        open(url).use { resp ->
-            val body = resp.body
-            log(tr(R.string.dl_unpacking))
-            if (!TarUtils.streamGtfsZipToFile(body.byteStream(), dest) || !dest.exists()) {
-                error("V souboru nebylo nalezeno gtfs.zip ($url)")
-            }
         }
     }
 
