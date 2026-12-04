@@ -113,6 +113,8 @@ internal fun frameElapsedMs(frameNanos: Long): Long =
 
 /** Prolnutí zastávek při objevení / zmizení (ms). */
 internal const val STOP_FADE_MS = 250L
+/** Nejdéle tak dlouho čeká první objevení zastávek na hotové dlaždice (pak se ukážou i tak). */
+private const val STOP_FIRST_REVEAL_MAX_MS = 1500L
 /** O kolik úrovní pod hranicí zobrazení zastávek se jejich vrstva MapLibre ještě zpracovává (doznění). */
 private const val STOP_LAYER_MIN_ZOOM_MARGIN = 0.6
 
@@ -221,14 +223,35 @@ internal fun MapLibreScreenContent(
     // zastávky: všechny ve zdroji mapy; viditelnost podle zoomu hlídá pohyb kamery (viz syncStopVisibility)
     val latestStopIndex by rememberUpdatedState(stopIndex)
     val stopVis = remember { StopVisibility() }
+    /** Odložené první objevení zastávek (viz [syncStopVisibility]). */
+    fun revealStops(m: MapLibreMap) {
+        if (!stopVis.pending) return
+        stopVis.pending = false
+        stopVis.awaitingTiles = false
+        if (stopVis.shown != true) return
+        (m.style?.getLayer(STOPS_LAYER) as? SymbolLayer)?.setProperties(PropertyFactory.iconOpacity(1f))
+    }
+
     fun syncStopVisibility(m: MapLibreMap, force: Boolean = false) {
         val st = m.style ?: return
         val show = latestStopIndex != null && m.cameraPosition.zoom >= STOP_MIN_ZOOM_GOOGLE - 1.0
         if (!force && show == stopVis.shown) return
         val layer = st.getLayer(STOPS_LAYER) as? SymbolLayer ?: return
         stopVis.shown = show
+        if (show && stopVis.awaitingTiles) {
+            // Poprvé (nová data zastávek) MapLibre teprve řeže GeoJSON do dlaždic: prolnutí by doběhlo naprázdno
+            // a ikony by pak naskočily najednou. Průhlednost se zvedne až v prvním úplně vykresleném snímku
+            // (dlaždice zastávek hotové), nejpozději po STOP_FIRST_REVEAL_MAX_MS.
+            if (!stopVis.pending) {
+                stopVis.pending = true
+                mapView.postDelayed({ revealStops(m) }, STOP_FIRST_REVEAL_MAX_MS)
+            }
+            return
+        }
+        stopVis.pending = false
         layer.setProperties(PropertyFactory.iconOpacity(if (show) 1f else 0f))
     }
+
 
     // overlay vozidel (stejný jako u Google mapy) a počítadlo pohybu kamery, které ho překresluje
     val overlayLayer = remember(context) { GoogleVehicleLayer(context) }
@@ -262,6 +285,7 @@ internal fun MapLibreScreenContent(
                     // overlay vozidel počítá s pohledem shora (jako Google mapa): bez náklonu
                     m.uiSettings.isTiltGesturesEnabled = false
                     m.addOnCameraMoveStartedListener { cameraMoving = true }
+                    mapView.addOnDidFinishRenderingFrameListener { fully, _, _ -> if (fully) revealStops(m) }
                     m.addOnCameraMoveListener {
                         camTick.longValue++
                         syncStopVisibility(m)   // přechod přes hranici zoomu: prolnutí hned, ne až po zastavení
@@ -407,6 +431,7 @@ internal fun MapLibreScreenContent(
         val json = withContext(Dispatchers.Default) { stopsGeoJson(idx) }
         if (m.style !== style || !style.isFullyLoaded) return@LaunchedEffect
         val src = style.getSourceAs<GeoJsonSource>(STOPS_SRC)
+        stopVis.awaitingTiles = true   // nová data = nové dlaždice: první objevení počká na ně
         if (src != null) src.setGeoJson(json)
         else {
             style.addSource(GeoJsonSource(STOPS_SRC, json))
@@ -766,7 +791,13 @@ private fun List<LatLng>.toLineString() =
     LineString.fromLngLats(map { Point.fromLngLat(it.longitude, it.latitude) })
 
 /** Stav viditelnosti vrstvy zastávek (null = ještě nenastaveno). */
-private class StopVisibility { var shown: Boolean? = null }
+private class StopVisibility {
+    var shown: Boolean? = null
+    /** Zdroj zastávek dostal nová data a ještě se nevykreslily (první objevení čeká na dlaždice). */
+    var awaitingTiles = true
+    /** Objevení čeká na úplně vykreslený snímek. */
+    var pending = false
+}
 
 /** Všechny zastávky jako GeoJSON (řetězec: MapLibre ho parsuje a řeže do dlaždic na pracovním vlákně). */
 private fun stopsGeoJson(idx: StopIndex): String {
