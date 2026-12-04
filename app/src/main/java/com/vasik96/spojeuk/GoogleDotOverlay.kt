@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import com.google.maps.android.compose.CameraPositionState
+import kotlin.math.abs
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.ln
@@ -159,6 +160,7 @@ internal class DotPainter(private val context: Context) {
         val cx = w / 2.0
         val cy = h / 2.0
         val r = MAX_HALF_DP * density   // nejširší štítek / 2
+        ensureSpread(layer, zoom, bearing, cwx, cwy, world, c, s, cx, cy, w, h, density)
         val minX = -r; val maxX = w + r; val minY = -r; val maxY = h + r
 
         // zastávky nad vozidly, ale pod zvýrazněným vozidlem (vlak u nástupiště nesmí zakrýt zastávku)
@@ -213,8 +215,8 @@ internal class DotPainter(private val context: Context) {
         if (hl in 0 until n) {
             val dx = (wx[hl] + layer.vwx[hl] * ext - cwx) * world
             val dy = (wy[hl] + layer.vwy[hl] * ext - cwy) * world
-            val x = (dx * c + dy * s + cx).toFloat()
-            val y = (-dx * s + dy * c + cy).toFloat()
+            val x = (dx * c + dy * s + cx).toFloat() + layer.spreadX[hl]
+            val y = (-dx * s + dy * c + cy).toFloat() + layer.spreadY[hl]
             val bmp = labels[hl]
             if (bmp != null) {
                 canvas.drawBitmap(bmp, x - bmp.width / 2f, y - bmp.height / 2f, bmpPaint)
@@ -254,6 +256,8 @@ internal class DotPainter(private val context: Context) {
         val appearAt = layer.appearAt
         val labelAt = layer.labelAt
         val now = SystemClock.elapsedRealtime()
+        val spreadX = layer.spreadX
+        val spreadY = layer.spreadY
         for (b in batches) b.reset()
         val a255 = (alpha * 255f).toInt().coerceIn(0, 255)
         val translucent = a255 < 254
@@ -293,9 +297,9 @@ internal class DotPainter(private val context: Context) {
             val mv = vwx[i] != 0.0 || vwy[i] != 0.0
             val dx = (wx[i] + vwx[i] * ext - cwx) * world
             val dy = (wy[i] + vwy[i] * ext - cwy) * world
-            // otočení mapy (bearing): bod na východě je při bearing 90° nahoře
-            val x = (dx * c + dy * s + cx).toFloat()
-            val y = (-dx * s + dy * c + cy).toFloat()
+            // otočení mapy (bearing): bod na východě je při bearing 90° nahoře; + rozestoupený štítek
+            val x = (dx * c + dy * s + cx).toFloat() + spreadX[i]
+            val y = (-dx * s + dy * c + cy).toFloat() + spreadY[i]
             // ořez před výběrem bitmapy (hranice nezávisí na bitmapě): tečka se hledá v cache jen pro viditelná vozidla
             if (x < minX || x > maxX || y < minY || y > maxY) continue
             // nové vozidlo se plynule objeví
@@ -327,6 +331,67 @@ internal class DotPainter(private val context: Context) {
         }
         bmpPaint.alpha = 255
         if (saved) canvas.restore()
+    }
+
+    // ── rozestoupení překrývajících se štítků (LabelSpread) ──
+    private var spVersion = -1
+    private var spZoom = Float.NaN
+    private var spBearing = Float.NaN
+    private var spDot = true
+    private var spCwx = 0.0
+    private var spCwy = 0.0
+    private var spIdx = IntArray(0)
+    private var spX = DoubleArray(0)
+    private var spY = DoubleArray(0)
+    private var spHw = DoubleArray(0)
+    private var spHh = DoubleArray(0)
+    private var spOx = FloatArray(0)
+    private var spOy = FloatArray(0)
+
+    /**
+     * Posuny štítků, které se na obrazovce překrývají (vlaky ve stanici, autobusy na točně), do [GoogleVehicleLayer.spreadX].
+     * Jen ve štítkovém režimu, pro vozidla v záběru s okrajem; znovu při nové dávce, změně zoomu / otočení a při
+     * posunu mapy o čtvrt obrazovky (do záběru přijely další vozy).
+     */
+    private fun ensureSpread(
+        layer: GoogleVehicleLayer, zoom: Float, bearing: Float, cwx: Double, cwy: Double, world: Double,
+        c: Double, s: Double, cx: Double, cy: Double, w: Float, h: Float, density: Float,
+    ) {
+        val n = layer.count
+        val dot = layer.fade.dotMode
+        if (layer.spreadX.size < n) { layer.spreadX = FloatArray(n + n / 4 + 16); layer.spreadY = FloatArray(layer.spreadX.size); spVersion = -1 }
+        if (layer.batchVersion == spVersion && zoom == spZoom && bearing == spBearing && dot == spDot &&
+            abs((cwx - spCwx) * world) < w / 4 && abs((cwy - spCwy) * world) < h / 4
+        ) return
+        spVersion = layer.batchVersion; spZoom = zoom; spBearing = bearing; spDot = dot; spCwx = cwx; spCwy = cwy
+        val ox = layer.spreadX
+        val oy = layer.spreadY
+        java.util.Arrays.fill(ox, 0f)
+        java.util.Arrays.fill(oy, 0f)
+        if (dot || n < 2) return
+        if (spIdx.size < n) {
+            val sz = n + n / 4 + 16
+            spIdx = IntArray(sz); spX = DoubleArray(sz); spY = DoubleArray(sz); spHw = DoubleArray(sz); spHh = DoubleArray(sz)
+            spOx = FloatArray(sz); spOy = FloatArray(sz)
+        }
+        val labels = layer.label
+        val wx = layer.wx
+        val wy = layer.wy
+        val mx = w * 0.5; val my = h * 0.5   // okraj: vozy těsně za okrajem obrazovky taky (skupina přes okraj)
+        var m = 0
+        for (i in 0 until n) {
+            val b = labels[i] ?: continue   // tečka (štítek se teprve kreslí): nerozestupuje se
+            val dx = (wx[i] - cwx) * world
+            val dy = (wy[i] - cwy) * world
+            val x = dx * c + dy * s + cx
+            val y = -dx * s + dy * c + cy
+            if (x < -mx || x > w + mx || y < -my || y > h + my) continue
+            spIdx[m] = i; spX[m] = x; spY[m] = y; spHw[m] = b.width / 2.0; spHh[m] = b.height / 2.0
+            m++
+        }
+        if (m < 2) return
+        LabelSpread.spread(m, spX, spY, spHw, spHh, SPREAD_GAP_DP * density.toDouble(), spOx, spOy)
+        for (k in 0 until m) { ox[spIdx[k]] = spOx[k]; oy[spIdx[k]] = spOy[k] }
     }
 
     /** Jeden obrázek do dávky s průhledností [alpha] (0..1). */
@@ -501,3 +566,4 @@ private fun itemProgress(now: Long, t0: Long): Float {
     val t = ((now - t0).toFloat() / ITEM_FADE_MS).coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
 }
+private const val SPREAD_GAP_DP = 2f      // mezera mezi rozestoupenými štítky
