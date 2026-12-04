@@ -86,7 +86,11 @@ private fun phaseOf(s: AppUpdater.State): Phase = when (s) {
     is AppUpdater.State.Failed -> Phase.FAILED
 }
 
-private fun mb(bytes: Long): String = String.format(java.util.Locale.getDefault(), "%.1f", bytes / 1_048_576.0)
+private fun mbTotal(bytes: Long): Int = maxOf(1, (bytes / 1_048_576.0).roundToInt())
+
+/** Stažené celé MB podle průběhu [p]; na konci přesně [mbTotal] (ne o 1 méně kvůli zaokrouhlení dolů). */
+private fun mbDone(p: Float, totalBytes: Long): Int =
+    if (p >= 1f) mbTotal(totalBytes) else minOf(mbTotal(totalBytes), (p * totalBytes / 1_048_576.0).toInt())
 
 /** Přechod obsahu dialogu: nový zespodu s prolnutím, velikost dialogu se plynule přizpůsobí. */
 private fun <S> AnimatedContentTransitionScope<S>.dialogSwap(): ContentTransform =
@@ -176,11 +180,15 @@ internal fun AppUpdateDialog(release: AppRelease, manual: Boolean = false, onDis
                             } else {
                                 LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                             }
-                            if (d != null && d.totalBytes > 0) {
+                            // velikost: poslední známá (po stažení už Downloading není, řádek nemá zmizet a dialog poskočit);
+                            // stažené MB z plynulého průběhu (jako pruh a %), celé MB a pevná šířka číslic => čísla neblikají
+                            val total = d?.totalBytes?.takeIf { it > 0 } ?: release.apkSize
+                            if (total > 0) {
                                 Spacer(Modifier.height(8.dp))
+                                val p = if (ready) 1f else progress.coerceIn(0f, 1f)
                                 Text(
-                                    stringResource(R.string.update_size_mb, mb(d.doneBytes), mb(d.totalBytes)),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    stringResource(R.string.update_size_mb, mbDone(p, total), mbTotal(total)),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
