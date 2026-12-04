@@ -142,7 +142,7 @@ internal class DotPainter(private val context: Context) {
         w: Float, h: Float, density: Float,
     ) {
         val n = layer.count
-        if (n == 0 && layer.stops.isEmpty() && layer.ghosts.isEmpty()) return
+        if (n == 0 && layer.stops.isEmpty() && layer.ghosts.isEmpty() && layer.routeStopWx.isEmpty()) return
         val wx = layer.wx
         val wy = layer.wy
         val colors = layer.color
@@ -191,11 +191,31 @@ internal class DotPainter(private val context: Context) {
                 }
             }
         }
-        if (n == 0 && layer.ghosts.isEmpty()) { drawStops(); return }
+        // tečky zastávek zobrazené trasy: nad vozidly (jako web), pod zvýrazněným vozidlem
+        val drawRouteStops = {
+            val bmp = layer.routeStopBmp
+            val rx = layer.routeStopWx
+            val ry = layer.routeStopWy
+            val a = layer.routeStopAlpha(SystemClock.elapsedRealtime())
+            if (bmp != null && rx.isNotEmpty() && a > 0.004f) {
+                stopPaint.alpha = (a * 255f).toInt().coerceIn(0, 255)
+                val hw = bmp.width / 2f
+                val hh = bmp.height / 2f
+                for (i in rx.indices) {
+                    val dx = (rx[i] - cwx) * world
+                    val dy = (ry[i] - cwy) * world
+                    val x = (dx * c + dy * s + cx).toFloat()
+                    val y = (-dx * s + dy * c + cy).toFloat()
+                    if (x < -hw || x > w + hw || y < -hh || y > h + hh) continue
+                    canvas.drawBitmap(bmp, Math.round(x - hw).toFloat(), Math.round(y - hh).toFloat(), stopPaint)
+                }
+            }
+        }
+        if (n == 0 && layer.ghosts.isEmpty()) { drawStops(); drawRouteStops(); return }
         val fade = layer.fade
         fade.tick(SystemClock.elapsedRealtime(), layer.labelsPending)
         val appear = fade.appearAlpha()
-        if (appear <= 0f) { drawStops(); return }
+        if (appear <= 0f) { drawStops(); drawRouteStops(); return }
 
         atlas.beginFrame()
         drawStops()
@@ -208,6 +228,8 @@ internal class DotPainter(private val context: Context) {
             pass(canvas, PASS_DOTS_LABELED, appear * fade.dotAlpha(), layer, cwx, cwy, world, c, s, cx, cy, minX, maxX, minY, maxY)
             pass(canvas, PASS_LABELS, appear * fade.labelAlpha(), layer, cwx, cwy, world, c, s, cx, cy, minX, maxX, minY, maxY)
         }
+
+        drawRouteStops()
 
         val hlLayer = appear < 0.996f && hl in 0 until n
         if (hlLayer) canvas.saveLayerAlpha(null, (appear * 255f).toInt())

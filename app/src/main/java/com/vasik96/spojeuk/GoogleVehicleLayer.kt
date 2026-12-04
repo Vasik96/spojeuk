@@ -134,7 +134,61 @@ internal class GoogleVehicleLayer(private val context: Context) {
         return stopFadeFrom + (target - stopFadeFrom) * f
     }
 
-    fun stopsFading(now: Long): Boolean = now - stopFadeT0 < STOP_FADE_MS
+    fun stopsFading(now: Long): Boolean = now - stopFadeT0 < STOP_FADE_MS || now - routeStopsT0 < ROUTE_STOPS_FADE_MS
+
+    // ── tečky zastávek zobrazené trasy: kreslí je overlay NAD vozidly (jako web; s hodně vozy přehlednější),
+    //    jen zvýrazněné vozidlo je nad nimi ──
+    var routeStopWx = DoubleArray(0)
+        private set
+    var routeStopWy = DoubleArray(0)
+        private set
+    var routeStopBmp: Bitmap? = null
+        private set
+    private var routeStopsList: List<LatLng> = emptyList()
+    private var routeStopsShown = false
+    private var routeStopsFrom = 0f
+    private var routeStopsT0 = 0L
+
+    /**
+     * Tečky zastávek trasy pro overlay. [fade]: nové se plynule objeví a zrušené zmizí (MapLibre, kde trasu prolíná
+     * styl mapy); bez něj hned (Google: průhlednost nese [setRouteAlpha] spolu s ostatními markery trasy).
+     */
+    fun setRouteStops(dots: List<LatLng>, bmp: Bitmap?, fade: Boolean) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val show = dots.isNotEmpty() && bmp != null
+        if (show) {
+            if (dots == routeStopsList && bmp === routeStopBmp && routeStopsShown) return
+            val wx = DoubleArray(dots.size)
+            val wy = DoubleArray(dots.size)
+            for ((i, p) in dots.withIndex()) {
+                wx[i] = (p.longitude + 180.0) / 360.0
+                val sn = sin(Math.toRadians(p.latitude)).coerceIn(-0.9999, 0.9999)
+                wy[i] = 0.5 - ln((1 + sn) / (1 - sn)) / (4 * PI)
+            }
+            val sameDots = dots == routeStopsList && routeStopsShown
+            routeStopWx = wx; routeStopWy = wy; routeStopBmp = bmp; routeStopsList = dots
+            if (!sameDots) {
+                routeStopsFrom = if (fade) 0f else 1f
+                routeStopsShown = true
+                routeStopsT0 = if (fade) now else 0L
+            }
+        } else {
+            if (!routeStopsShown) return
+            routeStopsList = emptyList()
+            routeStopsShown = false
+            if (fade) { routeStopsFrom = routeStopAlpha(now); routeStopsT0 = now }   // staré tečky doznívají
+            else { routeStopWx = DoubleArray(0); routeStopWy = DoubleArray(0); routeStopsT0 = 0L }
+        }
+        stopFadeKick.intValue++
+        version.intValue++
+    }
+
+    /** Průhlednost teček zastávek trasy v čase [now] (elapsedRealtime), včetně [setRouteAlpha]. */
+    fun routeStopAlpha(now: Long): Float {
+        val f = if (routeStopsT0 == 0L) 1f else ((now - routeStopsT0).toFloat() / ROUTE_STOPS_FADE_MS).coerceIn(0f, 1f)
+        val target = if (routeStopsShown) 1f else 0f
+        return (routeStopsFrom + (target - routeStopsFrom) * f) * routeAlpha
+    }
 
     fun setStops(list: List<MapStop>) {
         if (list == stops) return
@@ -224,6 +278,7 @@ internal class GoogleVehicleLayer(private val context: Context) {
     fun setRouteAlpha(a: Float) {
         if (a == routeAlpha) return
         routeAlpha = a
+        if (routeStopWx.isNotEmpty()) version.intValue++   // tečky zastávek trasy kreslí overlay
         for (m in routeMarkers) runCatching { m.alpha = a }
         for (m in arrowMarkers) runCatching { m.alpha = a }
     }
@@ -239,6 +294,7 @@ internal class GoogleVehicleLayer(private val context: Context) {
         lastFull = null
         lastStops = null
         lastArrows = null
+        setRouteStops(emptyList(), null, fade = false)
     }
 
     /** Vozidla, jejichž štítek ještě není nakreslený (vyzvednout přes [takeMissingLabels] a nakreslit na pozadí). */
@@ -549,10 +605,8 @@ internal class GoogleVehicleLayer(private val context: Context) {
         add(MarkerOptions().position(start).icon(routeStartDescriptor(context)).anchor(0.5f, 0.5f).zIndex(1.1f))
         add(MarkerOptions().position(end).icon(routeEndDescriptor(context)).anchor(0.5f, 0.5f).zIndex(1.1f))
 
-        val stopDesc = routeStopDescriptor(context, stopColor)
-        for (stop in stopDots) {
-            add(MarkerOptions().position(stop).icon(stopDesc).anchor(0.5f, 0.5f).zIndex(1.05f))
-        }
+        // tečky zastávek kreslí overlay nad vozidly (setRouteStops)
+        setRouteStops(stopDots, routeStopBitmap(context, stopColor), fade = false)
 
         arrowMarkers = addArrows(map, arrows, arrowColor, routeAlpha)
     }
@@ -614,3 +668,5 @@ internal class VehicleGhost(
     val wx: Double, val wy: Double, val color: Int, val late: Boolean, val christmas: Boolean, val label: Bitmap?,
     val at: Long,
 )
+
+private const val ROUTE_STOPS_FADE_MS = 350L   // objevení / zmizení teček zastávek trasy (MapLibre)

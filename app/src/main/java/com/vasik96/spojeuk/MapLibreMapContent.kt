@@ -529,6 +529,7 @@ internal fun MapLibreScreenContent(
         // jiná trasa (nebo žádná) než ta nakreslená: nejdřív plynule zmizí
         val different = !hadRoute || drawnRoute.route !== tripRoute
         if (hadRoute && different) {
+            overlayLayer.setRouteStops(emptyList(), null, fade = true)   // tečky zastávek (overlay) mizí s trasou
             setRouteOpacity(style, 0f, ROUTE_FADE_OUT_MS.toLong())
             delay(ROUTE_FADE_OUT_MS.toLong() + 40)
         }
@@ -628,19 +629,8 @@ internal fun MapLibreScreenContent(
                 )
             )
         )
-        // mezilehlé zastávky: tečky na přesné poloze zastávky (pod začátkem / koncem)
-        if (prep.stop != null && prep.stops.isNotEmpty()) {
-            style.addImage("route-stop", prep.stop)
-            style.addSource(GeoJsonSource("stops-src", FeatureCollection.fromFeatures(prep.stops)))
-            addBelowMarkers(
-                style,
-                SymbolLayer("route-stops", "stops-src").withProperties(
-                    PropertyFactory.iconImage("route-stop"),
-                    PropertyFactory.iconAllowOverlap(true),
-                    PropertyFactory.iconIgnorePlacement(true)
-                )
-            )
-        }
+        // mezilehlé zastávky: tečky kreslí overlay vozidel NAD vozidly (jako web, s hodně vozy přehlednější)
+        overlayLayer.setRouteStops(stopDots, prep.stop, fade = different)
         // začátek a konec (pod autobusy)
         style.addSource(GeoJsonSource("ends-src", FeatureCollection.fromFeatures(prep.ends)))
         addBelowMarkers(
