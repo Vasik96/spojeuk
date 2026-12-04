@@ -160,7 +160,7 @@ internal class DotPainter(private val context: Context) {
         val cx = w / 2.0
         val cy = h / 2.0
         val r = MAX_HALF_DP * density   // nejširší štítek / 2
-        ensureSpread(layer, zoom, bearing, cwx, cwy, world, c, s, cx, cy, w, h, density)
+        ensureSpread(layer, density)
         val minX = -r; val maxX = w + r; val minY = -r; val maxY = h + r
 
         // zastávky nad vozidly, ale pod zvýrazněným vozidlem (vlak u nástupiště nesmí zakrýt zastávku)
@@ -357,75 +357,37 @@ internal class DotPainter(private val context: Context) {
         if (saved) canvas.restore()
     }
 
-    // ── rozestoupení překrývajících se štítků (LabelSpread) ──
+    // ── vozy na jednom místě za sebou (LabelSpread) ──
     private var spVersion = -1
-    private var spZoom = Float.NaN
-    private var spBearing = Float.NaN
     private var spDot = true
-    private var spCwx = 0.0
-    private var spCwy = 0.0
-    private var spIdx = IntArray(0)
-    private var spX = DoubleArray(0)
-    private var spY = DoubleArray(0)
-    private var spHw = DoubleArray(0)
-    private var spHh = DoubleArray(0)
-    private var spOx = FloatArray(0)
+    private var spDensity = 0f
     private var spOy = FloatArray(0)
-    private var spOz = IntArray(0)
     private var spZ = IntArray(0)
 
     /**
-     * Vozy na stejném místě (vlaky ve stanici, autobusy na točně) za sebou ([LabelSpread]): posuny do
-     * [GoogleVehicleLayer.spreadX] a pořadí kreslení do [GoogleVehicleLayer.spreadOrder].
-     * Jen ve štítkovém režimu, pro vozidla v záběru s okrajem; znovu při nové dávce, změně zoomu / otočení a při
-     * posunu mapy o čtvrt obrazovky (do záběru přijely další vozy).
+     * Vozy na stejném místě (vlaky ve stanici, autobusy na točně) za sebou ([LabelSpread]): svislé posuny do
+     * [GoogleVehicleLayer.spreadY] a pořadí kreslení do [GoogleVehicleLayer.spreadOrder]. Jen ve štítkovém režimu;
+     * skupiny podle polohy vozů, takže se znovu počítá jen s novou dávkou vozů a při přepnutí teček, ne při zoomu.
      */
-    private fun ensureSpread(
-        layer: GoogleVehicleLayer, zoom: Float, bearing: Float, cwx: Double, cwy: Double, world: Double,
-        c: Double, s: Double, cx: Double, cy: Double, w: Float, h: Float, density: Float,
-    ) {
+    private fun ensureSpread(layer: GoogleVehicleLayer, density: Float) {
         val n = layer.count
         val dot = layer.fade.dotMode
         if (layer.spreadX.size < n) {
             val sz = n + n / 4 + 16
             layer.spreadX = FloatArray(sz); layer.spreadY = FloatArray(sz); layer.spreadOrder = IntArray(sz); spVersion = -1
         }
-        if (layer.batchVersion == spVersion && zoom == spZoom && bearing == spBearing && dot == spDot &&
-            abs((cwx - spCwx) * world) < w / 4 && abs((cwy - spCwy) * world) < h / 4
-        ) return
-        spVersion = layer.batchVersion; spZoom = zoom; spBearing = bearing; spDot = dot; spCwx = cwx; spCwy = cwy
-        val ox = layer.spreadX
+        if (layer.batchVersion == spVersion && dot == spDot && density == spDensity) return
+        spVersion = layer.batchVersion; spDot = dot; spDensity = density
         val oy = layer.spreadY
-        java.util.Arrays.fill(ox, 0f)
+        java.util.Arrays.fill(layer.spreadX, 0f)   // vodorovně se nic neposouvá
         java.util.Arrays.fill(oy, 0f)
         val order = layer.spreadOrder
         for (i in 0 until n) order[i] = i
-        if (dot || n < 2) return
-        if (spIdx.size < n) {
-            val sz = n + n / 4 + 16
-            spIdx = IntArray(sz); spX = DoubleArray(sz); spY = DoubleArray(sz); spHw = DoubleArray(sz); spHh = DoubleArray(sz)
-            spOx = FloatArray(sz); spOy = FloatArray(sz); spOz = IntArray(sz); spZ = IntArray(sz)
-        }
-        val labels = layer.label
-        val wx = layer.wx
-        val wy = layer.wy
-        val mx = w * 0.5; val my = h * 0.5   // okraj: vozy těsně za okrajem obrazovky taky (skupina přes okraj)
-        var m = 0
-        for (i in 0 until n) {
-            val b = labels[i] ?: continue   // tečka (štítek se teprve kreslí): nerozestupuje se
-            val dx = (wx[i] - cwx) * world
-            val dy = (wy[i] - cwy) * world
-            val x = dx * c + dy * s + cx
-            val y = -dx * s + dy * c + cy
-            if (x < -mx || x > w + mx || y < -my || y > h + my) continue
-            spIdx[m] = i; spX[m] = x; spY[m] = y; spHw[m] = b.width / 2.0; spHh[m] = b.height / 2.0
-            m++
-        }
-        if (m < 2) return
-        LabelSpread.spread(m, spX, spY, spHw, spHh, STACK_STEP_DP * density.toDouble(), STACK_MAX_DP * density.toDouble(), spOx, spOy, spOz)
-        java.util.Arrays.fill(spZ, 0, n, 0)
+        if (dot || n < 2) return   // tečky: žádný balíček
+        if (spOy.size < n) { val sz = n + n / 4 + 16; spOy = FloatArray(sz); spZ = IntArray(sz) }
+        LabelSpread.stack(n, layer.wx, layer.wy, STACK_STEP_DP * density.toDouble(), STACK_MAX_DP * density.toDouble(), spOy, spZ)
         var maxZ = 0
-        for (k in 0 until m) { val i = spIdx[k]; ox[i] = spOx[k]; oy[i] = spOy[k]; spZ[i] = spOz[k]; if (spOz[k] > maxZ) maxZ = spOz[k] }
+        for (i in 0 until n) { oy[i] = spOy[i]; if (spZ[i] > maxZ) maxZ = spZ[i] }
         // pořadí kreslení podle místa v balíčku (stabilně, jinak beze změny): zadní vozy dřív
         if (maxZ > 0) {
             var t = 0
