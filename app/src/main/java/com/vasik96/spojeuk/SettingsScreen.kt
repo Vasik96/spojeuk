@@ -720,6 +720,7 @@ private fun DataUpdatesScreen(
 ) {
     val scope = rememberCoroutineScope()
     val shapesBg by api.shapesInBackground.collectAsState()
+    val shapesTransfer by api.shapesTransfer.collectAsState()
     val timetableMeta = remember(appState.isUpdatingData) { api.getTimetableMeta() }
     val shapesMeta = remember(appState.isUpdatingData, shapesBg) { api.getShapesMeta() }
     val lastTimetableUpdate = remember(appState.isUpdatingData) { api.getLastTimetableUpdateMs() }
@@ -862,7 +863,13 @@ private fun DataUpdatesScreen(
             icon = Icons.Default.Route,
             buttonText = stringResource(R.string.updates_shapes_button),
             enabled = !appState.isUpdatingData && !shapesBg,
-            onClick = { appState.performUpdateShapes(api, scope) }
+            onClick = { appState.performUpdateShapes(api, scope) },
+            // průběh stahování (na pozadí po "Aktualizovat vše" i při ruční aktualizaci tras)
+            activity = shapesTransfer?.let { t ->
+                if (t.total > 0) tr(R.string.updates_shapes_downloading, mb(t.done), mb(t.total))
+                else tr(R.string.dl_checking_shapes)
+            } ?: if (shapesBg) tr(R.string.dl_checking_shapes) else null,
+            activityProgress = shapesTransfer?.takeIf { it.total > 0 }?.let { (it.done.toFloat() / it.total).coerceIn(0f, 1f) },
         )
 
         val realtimeBadge = if (lastRealtimeUpdate > 0L) stringResource(R.string.updates_rt_last, formatLastUpdate(lastRealtimeUpdate)) else stringResource(R.string.updates_rt_current)
@@ -1071,7 +1078,11 @@ private fun SettingUpdateItemCard(
     icon: ImageVector,
     buttonText: String,
     enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    /** Co právě probíhá (text pod popisem s ukazatelem průběhu); null = nic. */
+    activity: String? = null,
+    /** 0..1, null = neurčitý průběh. */
+    activityProgress: Float? = null,
 ) {
     OutlinedCard(
         modifier = Modifier.fillMaxWidth()
@@ -1115,6 +1126,18 @@ private fun SettingUpdateItemCard(
                     }
                 }
             }
+            if (activity != null) {
+                Text(
+                    activity,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (activityProgress != null) {
+                    LinearWavyProgressIndicator(progress = { activityProgress }, modifier = Modifier.fillMaxWidth())
+                } else {
+                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
             OutlinedButton(
                 onClick = onClick,
                 enabled = enabled,
@@ -1125,3 +1148,6 @@ private fun SettingUpdateItemCard(
         }
     }
 }
+
+/** Bajty jako "12,3" (MB, jedno desetinné místo, podle jazyka). */
+private fun mb(bytes: Long): String = String.format(java.util.Locale.getDefault(), "%.1f", bytes / 1_000_000.0)

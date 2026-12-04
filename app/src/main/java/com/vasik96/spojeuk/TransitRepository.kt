@@ -93,6 +93,11 @@ class TransitRepository(context: Context? = null) {
     /** Trasy spojů se právě stahují na pozadí (po "Aktualizovat vše"); nastavení to ukazuje u karty tras. */
     val shapesInBackground: StateFlow<Boolean> = _shapesInBackground
 
+    /** Stahování tras spojů: (staženo, celkem) v bajtech přes všechny soubory; null = nic se nestahuje. */
+    class ShapesTransfer(val done: Long, val total: Long)
+    private val _shapesTransfer = MutableStateFlow<ShapesTransfer?>(null)
+    val shapesTransfer: StateFlow<ShapesTransfer?> = _shapesTransfer
+
     /** Výsledek nasazení nového jízdního řádu po aktualizaci (viz [applyStagedTimetable]). */
     enum class TimetableApply { APPLIED, NOTHING, AFTER_TRACKING, AFTER_RESTART }
 
@@ -438,16 +443,26 @@ class TransitRepository(context: Context? = null) {
         withContext(Dispatchers.IO) {
             log(tr(R.string.dl_checking_shapes))
             // tři soubory souběžně (autobusy, vlaky, PID); chyba autobusových se hlásí, ostatní jen do logu
-            val (updated, _) = coroutineScope {
-                val bus = async { shapes.sync(http, force = true, forceDownload = forceDownload) }
-                val others = listOf(trainShapes to "vlaků", pidShapes to "PID").map { (st, what) ->
-                    async {
-                        runCatching { st.sync(http, force = true, forceDownload = forceDownload) }
-                            .onFailure { Log.w(TAG, "sync tras $what selhal: ${it.message}") }
-                            .getOrDefault(false)
+            val parts = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
+            fun reporter(key: String): (Long, Long) -> Unit = { done, total ->
+                parts[key] = done to total
+                val all = parts.values
+                _shapesTransfer.value = ShapesTransfer(all.sumOf { it.first }, all.sumOf { maxOf(it.second, 0L) })
+            }
+            val (updated, _) = try {
+                coroutineScope {
+                    val bus = async { shapes.sync(http, force = true, forceDownload = forceDownload, onProgress = reporter("bus")) }
+                    val others = listOf(trainShapes to "vlaků", pidShapes to "PID").map { (st, what) ->
+                        async {
+                            runCatching { st.sync(http, force = true, forceDownload = forceDownload, onProgress = reporter(what)) }
+                                .onFailure { Log.w(TAG, "sync tras $what selhal: ${it.message}") }
+                                .getOrDefault(false)
+                        }
                     }
+                    bus.await() to others.awaitAll()
                 }
-                bus.await() to others.awaitAll()
+            } finally {
+                _shapesTransfer.value = null
             }
             if (updated) dataGeneration++   // trasy vozidel se přepočítají nad novými tvary
             autoPolicy?.lastShapesUpdateMs = System.currentTimeMillis()

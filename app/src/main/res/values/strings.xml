@@ -235,6 +235,7 @@
     </plurals>
     <string name="dl_checking_shapes">Kontroluji trasy spojů (Shapes)…</string>
     <string name="dl_shapes_updated">Trasy spojů byly aktualizovány.</string>
+    <string name="updates_shapes_downloading">Stahuji trasy spojů: %1$s / %2$s MB</string>
     <string name="dl_shapes_background">Trasy spojů se stahují na pozadí</string>
     <string name="dl_shapes_current">Trasy spojů jsou již aktuální.</string>
     <string name="dl_clearing_osrm">Čistím cache OSRM tras…</string>

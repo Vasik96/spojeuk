@@ -290,6 +290,8 @@ class ShapeStore(
         http: OkHttpClient,
         force: Boolean = false,
         forceDownload: Boolean = false,
+        /** (stažené bajty, celková velikost nebo -1) během stahování souboru; volá se jen když se opravdu stahuje. */
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
     ): Boolean = withContext(Dispatchers.IO) {
         lockFor(name).withLock {
             val now = System.currentTimeMillis()
@@ -315,8 +317,8 @@ class ShapeStore(
             try {
                 // .sqlite.gz je o třetinu menší (shapes.sqlite 44 → 29 MB); starší release ho nemá → .sqlite.
                 // sha256 v $name.json je z rozbaleného souboru, takže platí pro obě varianty.
-                val sha = download(http, "$SHAPES_BASE_URL/$name.sqlite.gz", tmp, gzip = true)
-                    ?: download(http, "$SHAPES_BASE_URL/$name.sqlite", tmp, gzip = false)
+                val sha = download(http, "$SHAPES_BASE_URL/$name.sqlite.gz", tmp, gzip = true, onProgress)
+                    ?: download(http, "$SHAPES_BASE_URL/$name.sqlite", tmp, gzip = false, onProgress)
                     ?: error("$name.sqlite není v releasu")
                 if (sha != remote.optString("sha256")) {
                     error("sha256 nesedí (nahrává se nová verze?), zkusí se příště")
@@ -345,13 +347,29 @@ class ShapeStore(
     }
 
     /** Stáhne url do [to] (rozbalí gzip) a vrátí sha256 rozbaleného obsahu; null = soubor v releasu není (404). */
-    private fun download(http: OkHttpClient, url: String, to: File, gzip: Boolean): String? {
+    private fun download(
+        http: OkHttpClient, url: String, to: File, gzip: Boolean,
+        onProgress: (Long, Long) -> Unit,
+    ): String? {
         val md = MessageDigest.getInstance("SHA-256")
         val req = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
         http.newCall(req).execute().use { resp ->
             if (resp.code == 404) return null
             if (!resp.isSuccessful) error("HTTP ${resp.code} ($url)")
-            val raw = resp.body.byteStream()
+            val total = resp.body.contentLength()
+            // počítají se stažené (zabalené) bajty, ať postup sedí na velikost souboru v releasu
+            val raw = object : java.io.FilterInputStream(resp.body.byteStream()) {
+                var read = 0L
+                var reported = 0L
+                private fun count(n: Int) {
+                    if (n <= 0) return
+                    read += n
+                    if (read - reported >= 256 * 1024 || read == total) { reported = read; onProgress(read, total) }
+                }
+                override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+                override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { count(it) }
+            }
+            onProgress(0, total)
             (if (gzip) GZIPInputStream(raw, 65536) else raw).use { input ->
                 FileOutputStream(to).use { out ->
                     val buf = ByteArray(65536)

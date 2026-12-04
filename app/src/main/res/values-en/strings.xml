@@ -222,6 +222,7 @@
     </plurals>
     <string name="dl_checking_shapes">Checking route shapes…</string>
     <string name="dl_shapes_updated">Route shapes have been updated.</string>
+    <string name="updates_shapes_downloading">Downloading route shapes: %1$s / %2$s MB</string>
     <string name="dl_shapes_background">Route shapes are downloading in the background</string>
     <string name="dl_shapes_current">Route shapes are up to date.</string>
     <string name="dl_clearing_osrm">Clearing OSRM route cache…</string>
