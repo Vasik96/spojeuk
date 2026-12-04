@@ -308,7 +308,9 @@ internal class DotPainter(private val context: Context) {
             }
             quad(canvas, bmp, x - bmp.width / 2f, y - bmp.height / 2f, ga)
         }
-        for (i in 0 until n) {
+        val order = layer.spreadOrder
+        for (t in 0 until n) {
+            val i = order[t]   // vozy na jednom místě za sebou: zadní dřív
             if (i == hl) continue
             val lb = labels[i]
             // průchod, do kterého vozidlo nepatří, nic nepočítá
@@ -369,9 +371,12 @@ internal class DotPainter(private val context: Context) {
     private var spHh = DoubleArray(0)
     private var spOx = FloatArray(0)
     private var spOy = FloatArray(0)
+    private var spOz = IntArray(0)
+    private var spZ = IntArray(0)
 
     /**
-     * Posuny štítků, které se na obrazovce překrývají (vlaky ve stanici, autobusy na točně), do [GoogleVehicleLayer.spreadX].
+     * Vozy na stejném místě (vlaky ve stanici, autobusy na točně) za sebou ([LabelSpread]): posuny do
+     * [GoogleVehicleLayer.spreadX] a pořadí kreslení do [GoogleVehicleLayer.spreadOrder].
      * Jen ve štítkovém režimu, pro vozidla v záběru s okrajem; znovu při nové dávce, změně zoomu / otočení a při
      * posunu mapy o čtvrt obrazovky (do záběru přijely další vozy).
      */
@@ -381,7 +386,10 @@ internal class DotPainter(private val context: Context) {
     ) {
         val n = layer.count
         val dot = layer.fade.dotMode
-        if (layer.spreadX.size < n) { layer.spreadX = FloatArray(n + n / 4 + 16); layer.spreadY = FloatArray(layer.spreadX.size); spVersion = -1 }
+        if (layer.spreadX.size < n) {
+            val sz = n + n / 4 + 16
+            layer.spreadX = FloatArray(sz); layer.spreadY = FloatArray(sz); layer.spreadOrder = IntArray(sz); spVersion = -1
+        }
         if (layer.batchVersion == spVersion && zoom == spZoom && bearing == spBearing && dot == spDot &&
             abs((cwx - spCwx) * world) < w / 4 && abs((cwy - spCwy) * world) < h / 4
         ) return
@@ -390,11 +398,13 @@ internal class DotPainter(private val context: Context) {
         val oy = layer.spreadY
         java.util.Arrays.fill(ox, 0f)
         java.util.Arrays.fill(oy, 0f)
+        val order = layer.spreadOrder
+        for (i in 0 until n) order[i] = i
         if (dot || n < 2) return
         if (spIdx.size < n) {
             val sz = n + n / 4 + 16
             spIdx = IntArray(sz); spX = DoubleArray(sz); spY = DoubleArray(sz); spHw = DoubleArray(sz); spHh = DoubleArray(sz)
-            spOx = FloatArray(sz); spOy = FloatArray(sz)
+            spOx = FloatArray(sz); spOy = FloatArray(sz); spOz = IntArray(sz); spZ = IntArray(sz)
         }
         val labels = layer.label
         val wx = layer.wx
@@ -412,8 +422,15 @@ internal class DotPainter(private val context: Context) {
             m++
         }
         if (m < 2) return
-        LabelSpread.spread(m, spX, spY, spHw, spHh, SPREAD_GAP_DP * density.toDouble(), spOx, spOy)
-        for (k in 0 until m) { ox[spIdx[k]] = spOx[k]; oy[spIdx[k]] = spOy[k] }
+        LabelSpread.spread(m, spX, spY, spHw, spHh, STACK_STEP_DP * density.toDouble(), STACK_MAX_DP * density.toDouble(), spOx, spOy, spOz)
+        java.util.Arrays.fill(spZ, 0, n, 0)
+        var maxZ = 0
+        for (k in 0 until m) { val i = spIdx[k]; ox[i] = spOx[k]; oy[i] = spOy[k]; spZ[i] = spOz[k]; if (spOz[k] > maxZ) maxZ = spOz[k] }
+        // pořadí kreslení podle místa v balíčku (stabilně, jinak beze změny): zadní vozy dřív
+        if (maxZ > 0) {
+            var t = 0
+            for (zz in 0..maxZ) for (i in 0 until n) if (spZ[i] == zz) order[t++] = i
+        }
     }
 
     /** Jeden obrázek do dávky s průhledností [alpha] (0..1). */
@@ -588,4 +605,5 @@ private fun itemProgress(now: Long, t0: Long): Float {
     val t = ((now - t0).toFloat() / ITEM_FADE_MS).coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
 }
-private const val SPREAD_GAP_DP = 2f      // mezera mezi rozestoupenými štítky
+private const val STACK_STEP_DP = 5f     // posun dalšího vozu v balíčku vozů na jednom místě
+private const val STACK_MAX_DP = 15f      // balíček je nejvýš takhle vysoký (víc vozů = menší krok)

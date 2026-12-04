@@ -97,6 +97,8 @@ internal class GoogleVehicleLayer(private val context: Context) {
      */
     var spreadX = FloatArray(0)
     var spreadY = FloatArray(0)
+    /** Pořadí kreslení vozidel: vozy na jednom místě za sebou, zadní dřív (prvních [count] indexů). */
+    var spreadOrder = IntArray(0)
     /** Zvýší se s každou novou dávkou vozidel (jiné pořadí / indexy) => rozestoupení se spočítá znovu. */
     var batchVersion = 0
         private set
