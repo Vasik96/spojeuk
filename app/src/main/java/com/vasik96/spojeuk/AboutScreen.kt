@@ -22,6 +22,8 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,7 +87,7 @@ internal fun AboutScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.settings_back))
             }
             SectionTitle(stringResource(R.string.settings_section_about))
@@ -115,7 +117,7 @@ internal fun AboutScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            TextButton(onClick = { openUrl(context, GITHUB) }) {
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = { openUrl(context, GITHUB) }) {
                 Text(stringResource(R.string.about_by, GITHUB_USER))
             }
         }

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -91,7 +92,7 @@ internal fun NearbyDeparturesCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                FilledTonalButton(
+                FilledTonalButton(shapes = ButtonDefaults.shapes(),
                     onClick = onOpenStop,
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
@@ -255,10 +256,10 @@ internal fun HistoryRow(
                         )
                     }
                 }
-                IconButton(onClick = onReverse, enabled = enabled) {
+                IconButton(shapes = IconButtonDefaults.shapes(), onClick = onReverse, enabled = enabled) {
                     Icon(Icons.Default.SwapVert, stringResource(R.string.search_history_reverse), tint = colors.onSurfaceVariant)
                 }
-                IconButton(onClick = onTogglePin) {
+                IconButton(shapes = IconButtonDefaults.shapes(), onClick = onTogglePin) {
                     Icon(
                         if (pinned) Icons.Default.Star else Icons.Default.StarBorder,
                         pinLabel,

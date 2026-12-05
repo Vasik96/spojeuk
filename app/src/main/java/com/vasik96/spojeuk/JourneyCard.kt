@@ -21,6 +21,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -180,11 +182,11 @@ internal fun JourneyCard(
 
 
                 // podrobnosti spojení (zastávky, směr, dopravce): malé info vedle mapy
-                IconButton(onClick = onOpen) {
+                IconButton(shapes = IconButtonDefaults.shapes(), onClick = onOpen) {
                     Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.jd_open))
                 }
                 Spacer(Modifier.width(2.dp))
-                FilledTonalButton(
+                FilledTonalButton(shapes = ButtonDefaults.shapes(),
                     onClick = onMap,
                     contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {

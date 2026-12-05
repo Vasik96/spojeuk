@@ -29,7 +29,9 @@ val buildTimeSec: Long = providers.of(BuildTimeSource::class.java) {}.get()
 android {
     namespace = "com.vasik96.spojeuk"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 2
+        }
     }
 
     defaultConfig {
@@ -112,10 +114,9 @@ dependencies {
     implementation("com.google.android.gms:play-services-location:21.4.0")
 
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.compose.material3:material3:1.5.0-rc01")
 
     implementation("androidx.core:core-splashscreen:1.2.0")
-    implementation("org.maplibre.gl:android-sdk:13.7.1")
+    implementation("org.maplibre.gl:android-sdk:13.8.0")
 
     implementation("org.apache.commons:commons-compress:1.28.0")
 }

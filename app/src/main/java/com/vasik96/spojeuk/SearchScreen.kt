@@ -5,6 +5,7 @@ package com.vasik96.spojeuk
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.text.style.TextAlign
@@ -593,7 +594,7 @@ internal fun SearchScreen(
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
-                TextButton(
+                TextButton(shapes = ButtonDefaults.shapes(),
                     enabled = dateState.selectedDateMillis != null,
                     onClick = {
                         dateState.selectedDateMillis?.let { ms ->
@@ -604,7 +605,7 @@ internal fun SearchScreen(
                     }
                 ) { Text(stringResource(R.string.common_next)) }
             },
-            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text(stringResource(R.string.common_cancel)) } }
+            dismissButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { showDatePicker = false }) { Text(stringResource(R.string.common_cancel)) } }
         ) {
             DatePicker(state = dateState)
         }
@@ -637,7 +638,7 @@ internal fun SearchScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = {
                     val d = pickedDate ?: todayPrague()
                     appState.arriveBy = arrive
                     appState.departAt = LocalDateTime.of(d, LocalTime.of(timeState.hour, timeState.minute))
@@ -645,7 +646,7 @@ internal fun SearchScreen(
                 }) { Text(stringResource(R.string.common_done)) }
             },
             dismissButton = {
-                TextButton(onClick = { showTimePicker = false; showDatePicker = true }) { Text(stringResource(R.string.common_back)) }
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = { showTimePicker = false; showDatePicker = true }) { Text(stringResource(R.string.common_back)) }
             }
         )
     }
@@ -686,7 +687,7 @@ internal fun SearchScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HorizontalDivider(Modifier.weight(1f))
-                    IconButton(onClick = {
+                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = {
                         swapRotation += 180f
                         val f = appState.from
                         appState.from = appState.to
@@ -813,7 +814,7 @@ internal fun SearchScreen(
                     if (canSearch) btnDefaults.contentColor else btnDefaults.disabledContentColor,
                     animationSpec = tween(SEARCH_BUTTON_FADE_MS), label = "searchButtonContent"
                 )
-                Button(
+                Button(shapes = ButtonDefaults.shapes(),
                     onClick = { runSearch() },
                     enabled = canSearch,
                     colors = ButtonDefaults.buttonColors(
@@ -897,7 +898,7 @@ internal fun SearchScreen(
                     item(key = "footer") {
                         Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                             when {
-                                appState.loadMoreFailed -> TextButton(onClick = { appState.loadMoreFailed = false }) {
+                                appState.loadMoreFailed -> TextButton(shapes = ButtonDefaults.shapes(), onClick = { appState.loadMoreFailed = false }) {
                                     Text(stringResource(R.string.search_load_more_retry))
                                 }
                                 appState.loadingMore -> Wavy(32.dp)
@@ -1137,7 +1138,7 @@ internal fun SearchScreen(
                         },
                         actions = {
                             if (appState.searched && !appState.searchLoading && appState.hasEarlier) {
-                                TextButton(onClick = { loadEarlier() }, enabled = !appState.loadingEarlier) {
+                                TextButton(shapes = ButtonDefaults.shapes(), onClick = { loadEarlier() }, enabled = !appState.loadingEarlier) {
                                     if (appState.loadingEarlier) Wavy(20.dp)
                                     else Icon(Icons.Default.ArrowUpward, null, Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -1146,7 +1147,7 @@ internal fun SearchScreen(
                             }
                         },
                         navigationIcon = {
-                            IconButton(onClick = { appState.showResults = false }) {
+                            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { appState.showResults = false }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                             }
                         },

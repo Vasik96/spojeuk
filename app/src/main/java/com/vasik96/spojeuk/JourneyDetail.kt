@@ -51,6 +51,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -170,7 +172,7 @@ internal fun JourneyDetailScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                     }
                 },
@@ -272,7 +274,7 @@ private fun SummaryCard(
             // nejhorší živé zpoždění ze všech jízd
             live.values.maxByOrNull { it.delay }?.let { LiveChip(it.delay) }
 
-            FilledTonalButton(
+            FilledTonalButton(shapes = ButtonDefaults.shapes(),
                 onClick = onShowMap,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
@@ -300,7 +302,7 @@ private fun TrackButton(j: Journey) {
         if (granted) JourneyTracker.start(ctx, j)
         else android.widget.Toast.makeText(ctx, tr(R.string.track_no_permission), android.widget.Toast.LENGTH_LONG).show()
     }
-    androidx.compose.material3.OutlinedButton(
+    androidx.compose.material3.OutlinedButton(shapes = ButtonDefaults.shapes(),
         onClick = {
             if (isThis) JourneyTracker.stop(ctx)
             else if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) ==
@@ -846,7 +848,7 @@ internal fun JourneyLegSheet(
                 }
             }
 
-            androidx.compose.material3.Button(
+            androidx.compose.material3.Button(shapes = ButtonDefaults.shapes(),
                 onClick = {
                     onShowMap()
                 },

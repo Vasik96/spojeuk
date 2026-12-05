@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -230,7 +232,7 @@ internal fun StopField(
                 enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.8f),
                 exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.8f)
             ) {
-                IconButton(onClick = { onTextChange("") }) {
+                IconButton(shapes = IconButtonDefaults.shapes(), onClick = { onTextChange("") }) {
                     Icon(Icons.Default.Clear, stringResource(R.string.common_clear))
                 }
             }
@@ -369,7 +371,7 @@ private fun StopPickerSheet(
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
+                        IconButton(shapes = IconButtonDefaults.shapes(), onClick = { query = "" }) {
                             Icon(Icons.Default.Clear, stringResource(R.string.common_clear))
                         }
                     }
@@ -441,7 +443,7 @@ private fun StopPickerSheet(
                         },
                         trailingIcon = if (shownQuery.isBlank()) {
                             {
-                                IconButton(
+                                IconButton(shapes = IconButtonDefaults.shapes(),
                                     onClick = { onRemoveUsed(stop) },
                                     modifier = Modifier.size(32.dp)
                                 ) {

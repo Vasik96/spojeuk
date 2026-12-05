@@ -31,7 +31,9 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -387,7 +389,7 @@ internal fun SpojeApp() {
         }
     }
 
-    MaterialTheme(colorScheme = scheme) {
+    MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive()) {
         // uvnitř motivu aplikace, jinak by dialog měl výchozí (světlé) barvy i v tmavém režimu
         appState.appUpdateOffer?.let { rel ->
             AppUpdateDialog(rel, manual = appState.appUpdateManual, onDismiss = { dontShowAgain ->

@@ -9,6 +9,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.runtime.Stable
 import androidx.compose.animation.core.Animatable
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.FilterList
@@ -738,7 +740,7 @@ internal fun MapScreen(modifier: Modifier = Modifier, appState: SpojeAppState, a
                             Text(stringResource(R.string.map_offline), color = MaterialTheme.colorScheme.error)
                         }
                         //if (appState.heldCount > OUTAGE_MIN) {
-                        IconButton(onClick = { showHeldInfo = true }) {
+                        IconButton(shapes = IconButtonDefaults.shapes(), onClick = { showHeldInfo = true }) {
                             Icon(
                                 Icons.Default.Info,
                                 contentDescription = stringResource(R.string.map_source_info),
@@ -850,7 +852,7 @@ internal fun MapScreen(modifier: Modifier = Modifier, appState: SpojeAppState, a
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { appState.vehicleChoices = emptyList() }) { Text(stringResource(R.string.common_cancel)) }
+                    TextButton(shapes = ButtonDefaults.shapes(), onClick = { appState.vehicleChoices = emptyList() }) { Text(stringResource(R.string.common_cancel)) }
                 }
             )
         }
@@ -875,7 +877,7 @@ internal fun MapScreen(modifier: Modifier = Modifier, appState: SpojeAppState, a
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { showHeldInfo = false }) { Text(stringResource(R.string.common_ok_understood)) }
+                    TextButton(shapes = ButtonDefaults.shapes(), onClick = { showHeldInfo = false }) { Text(stringResource(R.string.common_ok_understood)) }
                 }
             )
         }
@@ -1118,9 +1120,9 @@ internal fun CategoryFilterDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_done)) } },
+        confirmButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss) { Text(stringResource(R.string.common_done)) } },
         dismissButton = {
-            TextButton(
+            TextButton(shapes = ButtonDefaults.shapes(),
                 onClick = { onChange(MapCategory.entries.toSet()) },
                 enabled = selected.size != MapCategory.entries.size
             ) { Text(stringResource(R.string.map_filter_select_all)) }

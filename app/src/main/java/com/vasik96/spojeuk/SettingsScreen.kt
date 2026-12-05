@@ -18,6 +18,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ProgressIndicatorDefaults
@@ -197,7 +199,7 @@ private fun SettingsMain(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showThemeDialog = false }) {
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = { showThemeDialog = false }) {
                     Text(stringResource(R.string.common_close))
                 }
             }
@@ -253,7 +255,7 @@ private fun SettingsMain(
                 }
             },
             confirmButton = {
-                TextButton(
+                TextButton(shapes = ButtonDefaults.shapes(),
                     onClick = { showMapProviderDialog = false }
                 ) {
                     Text(stringResource(R.string.common_close))
@@ -292,7 +294,7 @@ private fun SettingsMain(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showMapThemeDialog = false }) { Text(stringResource(R.string.common_close)) }
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = { showMapThemeDialog = false }) { Text(stringResource(R.string.common_close)) }
             }
         )
     }
@@ -641,7 +643,7 @@ private fun VehicleSourcesSettingsCard(
                 }
             }
 
-            TextButton(
+            TextButton(shapes = ButtonDefaults.shapes(),
                 onClick = {
                     appState.updateDisabledVehicleSources(emptySet())
                     api.setDisabledVehicleSources(emptySet())
@@ -739,7 +741,7 @@ private fun DataUpdatesScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(R.string.settings_back)
@@ -798,7 +800,7 @@ private fun DataUpdatesScreen(
                     }
                 }
 
-                Button(
+                Button(shapes = ButtonDefaults.shapes(),
                     onClick = { appState.performUpdateAll(api, scope) },
                     enabled = !appState.isUpdatingData,
                     modifier = Modifier.fillMaxWidth()
@@ -1138,7 +1140,7 @@ private fun SettingUpdateItemCard(
                     LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
-            OutlinedButton(
+            OutlinedButton(shapes = ButtonDefaults.shapes(),
                 onClick = onClick,
                 enabled = enabled,
                 modifier = Modifier.align(Alignment.End)

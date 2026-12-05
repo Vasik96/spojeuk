@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.Train
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -227,7 +228,7 @@ internal fun VehicleDetailBottomSheet(
                 )
             }
 
-            Button(
+            Button(shapes = ButtonDefaults.shapes(),
                 onClick = {
                     scope.launch {
                         appState.routeLoading = true

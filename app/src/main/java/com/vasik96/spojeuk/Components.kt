@@ -3,6 +3,8 @@
 package com.vasik96.spojeuk
 
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 
 import androidx.annotation.DrawableRes
@@ -134,7 +136,7 @@ internal fun AppearAnimated(
 internal fun AppInfoButton() {
     var showInfo by remember { mutableStateOf(false) }
 
-    IconButton(onClick = { showInfo = true }) {
+    IconButton(shapes = IconButtonDefaults.shapes(), onClick = { showInfo = true }) {
         Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.logos_info))
     }
 
@@ -147,7 +149,7 @@ internal fun AppInfoButton() {
                 Text(stringResource(R.string.unofficial_text))
             },
             confirmButton = {
-                TextButton(onClick = { showInfo = false }) { Text(stringResource(R.string.common_ok_understood)) }
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = { showInfo = false }) { Text(stringResource(R.string.common_ok_understood)) }
             }
         )
     }

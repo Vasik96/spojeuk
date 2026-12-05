@@ -22,6 +22,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ProgressIndicatorDefaults
@@ -204,21 +205,21 @@ internal fun AppUpdateDialog(release: AppRelease, manual: Boolean = false, onDis
             val failed = s as? AppUpdater.State.Failed
             AnimatedContent(phase, transitionSpec = { fadeIn(tween(200, delayMillis = 60)).togetherWith(fadeOut(tween(100))) }, label = "updateConfirm") { p ->
                 when {
-                    !direct -> TextButton(onClick = { openReleasePage(context, release); onDismiss(dontShow && !manual) }) {
+                    !direct -> TextButton(shapes = ButtonDefaults.shapes(), onClick = { openReleasePage(context, release); onDismiss(dontShow && !manual) }) {
                         Text(stringResource(R.string.update_download))
                     }
-                    p == Phase.OFFER -> Button(onClick = { AppUpdater.downloadAndInstall(context, release) }) {
+                    p == Phase.OFFER -> Button(shapes = ButtonDefaults.shapes(), onClick = { AppUpdater.downloadAndInstall(context, release) }) {
                         Text(stringResource(R.string.update_install))
                     }
-                    p == Phase.READY -> Button(onClick = { (s as? AppUpdater.State.Ready)?.let { AppUpdater.install(context, it.file) } }) {
+                    p == Phase.READY -> Button(shapes = ButtonDefaults.shapes(), onClick = { (s as? AppUpdater.State.Ready)?.let { AppUpdater.install(context, it.file) } }) {
                         Text(stringResource(R.string.update_install_now))
                     }
                     p == Phase.FAILED && failed?.reason == AppUpdater.Reason.SIGNATURE ->
-                        TextButton(onClick = { openReleasePage(context, release); onDismiss(false) }) {
+                        TextButton(shapes = ButtonDefaults.shapes(), onClick = { openReleasePage(context, release); onDismiss(false) }) {
                             Text(stringResource(R.string.update_open_github))
                         }
                     p == Phase.FAILED && failed?.reason != AppUpdater.Reason.OLDER ->
-                        TextButton(onClick = { AppUpdater.downloadAndInstall(context, release) }) {
+                        TextButton(shapes = ButtonDefaults.shapes(), onClick = { AppUpdater.downloadAndInstall(context, release) }) {
                             Text(stringResource(R.string.update_retry))
                         }
                     else -> Unit   // stahování běží / není co dělat
@@ -229,13 +230,13 @@ internal fun AppUpdateDialog(release: AppRelease, manual: Boolean = false, onDis
             val failed = s as? AppUpdater.State.Failed
             AnimatedContent(phase, transitionSpec = { fadeIn(tween(200, delayMillis = 60)).togetherWith(fadeOut(tween(100))) }, label = "updateDismiss") { p ->
                 when {
-                    p == Phase.OFFER -> TextButton(onClick = { onDismiss(dontShow && !manual) }) { Text(stringResource(R.string.update_later)) }
+                    p == Phase.OFFER -> TextButton(shapes = ButtonDefaults.shapes(), onClick = { onDismiss(dontShow && !manual) }) { Text(stringResource(R.string.update_later)) }
                     p == Phase.FAILED && failed?.reason == AppUpdater.Reason.DOWNLOAD || p == Phase.FAILED && failed?.reason == AppUpdater.Reason.INVALID ->
-                        TextButton(onClick = { openReleasePage(context, release); onDismiss(false) }) { Text(stringResource(R.string.update_open_github)) }
+                        TextButton(shapes = ButtonDefaults.shapes(), onClick = { openReleasePage(context, release); onDismiss(false) }) { Text(stringResource(R.string.update_open_github)) }
                     p == Phase.FAILED && failed?.reason == AppUpdater.Reason.SIGNATURE ->
-                        TextButton(onClick = { onDismiss(false) }) { Text(stringResource(R.string.update_later)) }
+                        TextButton(shapes = ButtonDefaults.shapes(), onClick = { onDismiss(false) }) { Text(stringResource(R.string.update_later)) }
                     p == Phase.DOWNLOADING -> Unit   // stahování: bez tlačítka zavřít
-                    else -> TextButton(onClick = { onDismiss(false) }) { Text(stringResource(R.string.update_hide)) }
+                    else -> TextButton(shapes = ButtonDefaults.shapes(), onClick = { onDismiss(false) }) { Text(stringResource(R.string.update_hide)) }
                 }
             }
         }
