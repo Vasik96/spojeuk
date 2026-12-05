@@ -28,6 +28,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.DirectionsBus
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -419,21 +422,27 @@ internal fun SpojeApp() {
                             NavigationBarItem(
                                 selected = appState.selectedTab == 0,
                                 onClick = { appState.selectedTab = 0 },
-                                icon = { Icon(Icons.Default.DirectionsBus, null) },
+                                icon = {
+                                    Icon(if (appState.selectedTab == 0) Icons.Filled.DirectionsBus else Icons.Outlined.DirectionsBus, null)
+                                },
                                 label = { Text(stringResource(R.string.nav_trips)) }
                             )
 
                             NavigationBarItem(
                                 selected = appState.selectedTab == 1,
                                 onClick = { appState.selectedTab = 1 },
-                                icon = { Icon(Icons.Default.Map, null) },
+                                icon = {
+                                    Icon(if (appState.selectedTab == 1) Icons.Filled.Map else Icons.Outlined.Map, null)
+                                },
                                 label = { Text(stringResource(R.string.nav_map)) }
                             )
 
                             NavigationBarItem(
                                 selected = appState.selectedTab == 2,
                                 onClick = { appState.selectedTab = 2 },
-                                icon = { Icon(Icons.Default.Settings, null) },
+                                icon = {
+                                    Icon(if (appState.selectedTab == 2) Icons.Filled.Settings else Icons.Outlined.Settings, null)
+                                },
                                 label = { Text(stringResource(R.string.nav_settings)) }
                             )
                         }
