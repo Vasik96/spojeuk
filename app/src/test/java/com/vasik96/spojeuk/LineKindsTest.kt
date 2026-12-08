@@ -30,4 +30,40 @@ class LineKindsTest {
         assertEquals(VehicleStyle.TROLLEYBUS, tripStyle(MapCategory.TRAM, "58", "Dopravní podnik hl. m. Prahy"))
         assertEquals(VehicleStyle.METRO_A, tripStyle(MapCategory.METRO, "A", "Dopravní podnik hl. m. Prahy"))
     }
+
+    @Test fun repeatedBusUnlearnsMistakenTrolleybus() {
+        LineKinds.learn(dpmul, "83", "trolleybus")
+        assertEquals(VehicleStyle.TROLLEYBUS, tripStyle(MapCategory.BUS, "83", dpmul))
+        repeat(LineKinds.UNLEARN_STREAK - 1) {
+            LineKinds.applyBatch(LineKinds.Batch().apply { add(dpmul, "83", "bus") })
+            assertEquals(VehicleStyle.TROLLEYBUS, tripStyle(MapCategory.BUS, "83", dpmul))
+        }
+        LineKinds.applyBatch(LineKinds.Batch().apply { add(dpmul, "83", "bus") })
+        assertEquals(VehicleStyle.BUS, tripStyle(MapCategory.BUS, "83", dpmul))
+    }
+
+    @Test fun mixedBatchKeepsTrolleybusAndResetsBusStreak() {
+        LineKinds.learn(dpmul, "72", "trolleybus")
+        repeat(LineKinds.UNLEARN_STREAK - 1) {
+            LineKinds.applyBatch(LineKinds.Batch().apply { add(dpmul, "72", "bus") })
+        }
+        LineKinds.applyBatch(LineKinds.Batch().apply {
+            add(dpmul, "72", "trolleybus")
+            add(dpmul, "72", "bus")
+            add(dpmul, "72", "bus")
+        })
+        assertEquals(VehicleStyle.TROLLEYBUS, tripStyle(MapCategory.BUS, "72", dpmul))
+        // streak byl vynulován, takže další jednotlivý autobus linku neodnaučí
+        LineKinds.applyBatch(LineKinds.Batch().apply { add(dpmul, "72", "bus") })
+        assertEquals(VehicleStyle.TROLLEYBUS, tripStyle(MapCategory.BUS, "72", dpmul))
+    }
+
+    @Test fun strayTrolleybusWithBusMajorityDoesNotPoisonBusLine() {
+        LineKinds.applyBatch(LineKinds.Batch().apply {
+            add(dpmul, "83", "bus")
+            add(dpmul, "83", "bus")
+            add(dpmul, "83", "trolleybus")
+        })
+        assertEquals(VehicleStyle.BUS, tripStyle(MapCategory.BUS, "83", dpmul))
+    }
 }

@@ -339,7 +339,9 @@ class VehicleHub(
     private fun enrichedVehicles(snap: ApiSnapshot, tt: Timetable?): List<Vehicle> {
         if (tt == null) return withQuickTrainLines(snap)
         if (enrichedStamp != snap.receivedMs || enrichedFor !== tt) {
-            enriched = snap.vehicles.map { TripEnricher.enrich(it, tt) }
+            val batch = LineKinds.Batch()
+            enriched = snap.vehicles.map { TripEnricher.enrich(it, tt, batch) }
+            LineKinds.applyBatch(batch)
             enrichedStamp = snap.receivedMs
             enrichedFor = tt
         }

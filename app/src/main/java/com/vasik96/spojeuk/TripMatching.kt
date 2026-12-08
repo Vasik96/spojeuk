@@ -96,7 +96,7 @@ object TripEnricher {
     /** Linku ze spoje přebírají vozy z DÚK, PID a vlaky; DPMÚL má vlastní (správné) označení linky. */
     private fun adoptsTimetableLine(v: Vehicle) = v.source == SourceIds.DUK || v.source == SourceIds.TRAIN || v.source == SourceIds.PID
 
-    fun enrich(v: Vehicle, tt: Timetable): Vehicle {
+    fun enrich(v: Vehicle, tt: Timetable, kindsBatch: LineKinds.Batch? = null): Vehicle {
         val m = match(v, tt)
         if (m == null) {
             // vlak, který teď podle JŘ nejede (souprava stojí po oběhu, DÚK posílá vlastní číslo linky "905"):
@@ -106,8 +106,9 @@ object TripEnricher {
         }
         val trip = tt.trips[m.tid] ?: return v
         // druh linky (trolejbus, tramvaj…) ze serveru pro barvy odjezdů a tras z jízdního řádu
-        if (v.mode.isNotEmpty() && (m.exact || v.line.trim().equals(trip.line.trim(), ignoreCase = true))) {
-            LineKinds.learn(trip.agency, trip.line, v.mode)
+        if (v.state != 255 && v.mode.isNotEmpty() && (m.exact || v.line.trim().equals(trip.line.trim(), ignoreCase = true))) {
+            if (kindsBatch != null) kindsBatch.add(trip.agency, trip.line, v.mode)
+            else LineKinds.learn(trip.agency, trip.line, v.mode)
         }
         var out = v.copy(tid = m.tid, tripMatch = if (m.exact) TripMatch.EXACT else TripMatch.HEURISTIC)
         // PMDP: trip je číslo spoje dopravce, podle něj se stahuje trasa (TransitRepository.pmdpTrip); nepřepisovat
