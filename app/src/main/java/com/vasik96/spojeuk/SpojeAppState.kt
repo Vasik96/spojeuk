@@ -631,8 +631,11 @@ class SpojeAppState(
     private fun rematch(list: List<Vehicle>, cur: Vehicle): Vehicle? {
         list.firstOrNull { it.serverUid.isNotEmpty() && it.uid == cur.uid }?.let { return it }
         if (cur.id != 0) {
-            return list.firstOrNull { it.source == cur.source && it.id == cur.id }
-                ?: list.firstOrNull { it.id != 0 && sameVehicleId(it.id, cur.id) }
+            // vůz z feedu zmizel → null (detail zůstane na poslední poloze), nikdy ne jiný vůz se stejným číslem
+            // jinde (dřív se otevřený detail autobusu v Ústí přepnul na vůz PID v Praze)
+            fun plausible(v: Vehicle) = Geo.distanceM(v.lat, v.lng, cur.lat, cur.lng) < REMATCH_MAX_JUMP_M
+            return list.firstOrNull { it.source == cur.source && it.id == cur.id && plausible(it) }
+                ?: list.firstOrNull { sameVehicleById(it, cur) && plausible(it) }
         }
         // jen záloha pro zdroje bez id: nejbližší vůz stejné linky a zdroje do 300 m
         return list
@@ -1007,3 +1010,5 @@ class SpojeAppState(
         indexedStops = idx
     }
 }
+/** Víc se vůz mezi dvěma odpověďmi serveru (i po pár minutách výpadku) posunout nemůže; dál = jiný vůz. */
+private const val REMATCH_MAX_JUMP_M = 10_000.0

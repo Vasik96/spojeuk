@@ -55,6 +55,9 @@ internal class GoogleVehicleLayer(private val context: Context) {
     /** Nějaké vozidlo se hýbe => overlay se překresluje každý snímek (s dopočtem polohy). */
     val moving = androidx.compose.runtime.mutableStateOf(false)
     var color = IntArray(0)          // barva tečky
+    /** Směr jízdy na obrazovce (x = východ, y = jih, jednotkový, před otočením mapy); 0,0 = neznámý (bez šipky). */
+    var dirX = FloatArray(0)
+    var dirY = FloatArray(0)
         private set
     var late = BooleanArray(0)       // tramvaj / metro se zpožděním: červený okraj tečky
         private set
@@ -411,6 +414,7 @@ internal class GoogleVehicleLayer(private val context: Context) {
         if (wx.size < cap) {
             val sz = cap + cap / 4 + 16
             wx = wx.copyOf(sz); wy = wy.copyOf(sz); vwx = DoubleArray(sz); vwy = DoubleArray(sz); color = color.copyOf(sz)
+            dirX = dirX.copyOf(sz); dirY = dirY.copyOf(sz)
             late = late.copyOf(sz); christmas = christmas.copyOf(sz); label = label.copyOf(sz)
             lat = DoubleArray(sz); lng = DoubleArray(sz); vehicles = arrayOfNulls(sz); keys = keys.copyOf(sz)
             appearAt = LongArray(sz); labelAt = LongArray(sz)
@@ -442,6 +446,8 @@ internal class GoogleVehicleLayer(private val context: Context) {
             val vy = if (vLat == 0.0) 0.0 else -vLat / (360.0 * kotlin.math.cos(Math.toRadians(la)).coerceAtLeast(0.01))
             vwx[n] = vx; vwy[n] = vy
             if (vx != 0.0 || vy != 0.0) anyMoving = true
+            dirX[n] = e?.motion?.dirE?.toFloat() ?: 0f
+            dirY[n] = -(e?.motion?.dirN?.toFloat() ?: 0f)
             val style = mStyle[idx]!!
             color[n] = if (isHl) vehicleColor(style, phase) else mColor[idx]
             val lateMin = mLate[idx]
@@ -518,6 +524,9 @@ internal class GoogleVehicleLayer(private val context: Context) {
             val vx = e.velLng / 360.0
             val vy = if (e.velLat == 0.0) 0.0 else -e.velLat / (360.0 * kotlin.math.cos(Math.toRadians(la)).coerceAtLeast(0.01))
             if (vx != vwx[n] || vy != vwy[n]) { vwx[n] = vx; vwy[n] = vy; changed = true }
+            val dx = e.motion.dirE.toFloat()
+            val dy = -e.motion.dirN.toFloat()
+            if (dx != dirX[n] || dy != dirY[n]) { dirX[n] = dx; dirY[n] = dy; changed = true }
             if (vx != 0.0 || vy != 0.0) anyMoving = true
         }
         val mv = anyMoving && smooth

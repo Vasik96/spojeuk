@@ -104,6 +104,12 @@
     <string name="vd_on_time">On time (0 min)</string>
     <string name="vd_next_stop">Next stop: %1$s</string>
     <string name="vd_final_stop">Final stop: %1$s</string>
+    <string name="vd_layover_start">Waiting at terminus</string>
+    <string name="vd_layover_before">Trip not started yet</string>
+    <string name="vd_layover_end">Arrived at terminus</string>
+    <string name="vd_layover_departs">Departs at %1$s · in %2$s</string>
+    <string name="vd_layover_departs_from">Departs from %1$s at %2$s · in %3$s</string>
+    <string name="vd_layover_departing">Departing now (scheduled %1$s)</string>
     <string name="vd_operator">Operator: %1$s</string>
     <string name="vd_ac">Air conditioning</string>
     <string name="vd_accessible">Wheelchair accessible</string>

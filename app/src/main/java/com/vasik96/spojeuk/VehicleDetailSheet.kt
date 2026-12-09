@@ -48,7 +48,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Accessible
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Park
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Train
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
@@ -183,6 +186,13 @@ internal fun VehicleDetailBottomSheet(
                         }
                     }
                 }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(visible = tripInfo?.layover != null) {
+                // poslední nenulová hodnota, ať karta při zmizení doanimuje s obsahem
+                var last by remember { mutableStateOf<Layover?>(null) }
+                tripInfo?.layover?.let { last = it }
+                last?.let { LayoverCard(it, vehicle.train) }
             }
 
             Column(
@@ -341,6 +351,62 @@ internal fun VehicleDetailBottomSheet(
             }
 
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+/** Karta "vůz stojí v točně": kde stojí a kdy vyjede (odpočet tiká po sekundách). */
+@Composable
+private fun LayoverCard(layover: Layover, train: Boolean) {
+    val nowMs by produceState(System.currentTimeMillis()) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(1000.milliseconds)
+        }
+    }
+    val title = stringResource(
+        when (layover.kind) {
+            Layover.Kind.AT_START -> R.string.vd_layover_start
+            Layover.Kind.BEFORE_START -> R.string.vd_layover_before
+            Layover.Kind.AT_END -> R.string.vd_layover_end
+        }
+    )
+    val stop = layover.stop?.let { vehicleStopName(it, train) }
+    val subtitle = layover.departAtMs?.let { at ->
+        val hhmm = java.time.Instant.ofEpochMilli(at).atZone(PRAGUE_ZONE)
+            .format(java.time.format.DateTimeFormatter.ofPattern("H:mm"))
+        val leftMin = Math.floorDiv(at - nowMs + 59_999L, 60_000L)   // zaokrouhleno nahoru
+        when {
+            leftMin <= 0 -> stringResource(R.string.vd_layover_departing, hhmm)
+            layover.kind == Layover.Kind.BEFORE_START && stop != null ->
+                stringResource(R.string.vd_layover_departs_from, stop, hhmm, fmtMinutes(leftMin))
+            else -> stringResource(R.string.vd_layover_departs, hhmm, fmtMinutes(leftMin))
+        }
+    } ?: stop
+    val icon = when (layover.kind) {
+        Layover.Kind.AT_START -> Icons.Filled.HourglassTop
+        Layover.Kind.BEFORE_START -> Icons.Filled.Schedule
+        Layover.Kind.AT_END -> Icons.Filled.Flag
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(icon, null, Modifier.size(24.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium)
+                if (layover.kind == Layover.Kind.AT_START && stop != null && layover.departAtMs != null) {
+                    Text(stop, style = MaterialTheme.typography.bodySmall, modifier = Modifier.alpha(0.8f))
+                }
+            }
         }
     }
 }

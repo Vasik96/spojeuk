@@ -149,7 +149,9 @@ internal class MotionHub(
                     haversineMeters(e.pos, LatLng(v.lat, v.lng)) > STALE_ANIMATE_MAX_M))
             if (e.motion.onFix(v.lat, v.lng, v.observedAtMs, heading = heading, predict = followRoads, snap = snap)) anyNew = true
 
-            e.wantKey = if (followRoads) "${v.tid}|${v.cis}|${v.trip}" else null
+            // trasa je potřeba i bez "sledovat silnice", když zdroj nedává spolehlivý azimut (DPMÚL): šipka směru se
+            // bere z ní (pohyb vozu pak dál jde po přímce, trasu používá jen predikce)
+            e.wantKey = if (followRoads || heading == null) "${v.tid}|${v.cis}|${v.trip}" else null
             if (e.wantKey == null && e.routeKey != null) {
                 e.routeKey = null
                 e.routeJob?.cancel()

@@ -45,7 +45,7 @@ internal fun Vehicle.hasStableUid(): Boolean =
 /** Stejné vozidlo i když se mezi polly změnil objekt (a u id == 0 i uid). */
 internal fun Vehicle.sameAs(o: Vehicle): Boolean =
     this === o || uid == o.uid ||
-            (id != 0 && o.id != 0 && sameVehicleId(id, o.id)) ||
+            sameVehicleById(this, o) ||
             (cis.isNotBlank() && trip.isNotBlank() && source == o.source && cis == o.cis && trip == o.trip)
 
 
@@ -297,6 +297,28 @@ internal class PathMeasure(
         return if (len <= 1e-9) 0.0 to 0.0 else (dx / len) to (dy / len)
     }
 
+    /**
+     * Směr trasy v místě [s] vyhlazený přes ±[half] m (x = východ, y = sever, jednotkový; 0,0 = nelze). Šipka vozu se
+     * tak v zatáčce otáčí plynule, ne skokem na každém vrcholu polyline.
+     */
+    fun smoothTangentAt(s: Double, half: Double = 15.0): Pair<Double, Double> {
+        val a = (s - half).coerceIn(0.0, totalMeters)
+        val b = (s + half).coerceIn(0.0, totalMeters)
+        val dx = xAt(b) - xAt(a)
+        val dy = yAt(b) - yAt(a)
+        val len = hypot(dx, dy)
+        return if (len <= 1e-6) tangentAt(s) else (dx / len) to (dy / len)
+    }
+
+    private fun lerpAt(arr: DoubleArray, d: Double): Double {
+        val idx = segmentStart(d)
+        val seg = cum[idx + 1] - cum[idx]
+        val t = if (seg <= 1e-9) 0.0 else ((d - cum[idx]) / seg).coerceIn(0.0, 1.0)
+        return arr[idx] + (arr[idx + 1] - arr[idx]) * t
+    }
+    private fun xAt(d: Double) = lerpAt(xs, d)
+    private fun yAt(d: Double) = lerpAt(ys, d)
+
     fun pointAt(s: Double): LatLng {
         val d = s.coerceIn(0.0, totalMeters)
         var idx = java.util.Arrays.binarySearch(cum, d)
@@ -420,6 +442,45 @@ internal class VehicleMotion(
     private var lastAgeS = 0.0               // stáří posledního fixu při příjmu
     private var lastDir: Pair<Double, Double>? = null
 
+    /**
+     * Směr jízdy pro šipku na mapě (jednotkový, x = východ, y = sever; 0,0 = neznámý). Na trase tečna trasy v
+     * kreslené poloze, jinak azimut ze zdroje / pohyb mezi realtime polohami. Pole místo Pair: čte se každý snímek.
+     */
+    var dirE = 0.0
+        private set
+    var dirN = 0.0
+        private set
+
+    /** Poslední poloha na trase pro směr šipky (mimo predikci), ať se projekce drží postupu a nepřeskočí do protisměru. */
+    private var dirS = Double.NaN
+
+    /**
+     * Směr šipky z trasy spoje: poloha [p] promítnutá na trasu, tečna v tom místě. Funguje hned po načtení trasy, i když
+     * vůz ještě neujel ani metr a zdroj azimut nedává (DPMÚL posílá 0 / směr k zastávce). Když trasa jde proti
+     * skutečnému pohybu (špatně přiřazený spoj), nevěří se jí. Jinak azimut / pohyb ([lastDir]).
+     */
+    private fun updateDir(p: LatLng) {
+        val r = route
+        val d = lastDir
+        if (r != null) {
+            val hint = d?.let { (it.first * 10.0) to (it.second * 10.0) }   // project() bere vektor aspoň 6 m
+            val near = dirS.takeIf { !it.isNaN() }
+            val proj = (if (near != null) r.project(p, nearS = near, moveVec = hint, isTrain = isTrain) else null)
+                ?: r.project(p, moveVec = hint, isTrain = isTrain)
+            if (proj != null) {
+                val tan = r.smoothTangentAt(proj.s)
+                val ok = (tan.first != 0.0 || tan.second != 0.0) &&
+                    (d == null || tan.first * d.first + tan.second * d.second >= DIR_MISMATCH_DOT)
+                if (ok) {
+                    dirS = proj.s
+                    dirE = tan.first; dirN = tan.second
+                    return
+                }
+            }
+        }
+        if (d != null) { dirE = d.first; dirN = d.second }
+    }
+
     // lineární animace (bez predikce, bez trasy)
     private var from = shown
     private var to = shown
@@ -493,6 +554,8 @@ internal class VehicleMotion(
         route = r
         mismatches = 0
         missed = 0
+        dirS = Double.NaN
+        updateDir(lastFix)
         // stará poloha po trase k nové trase nepatří; napojí se při dalším fixu (plynule)
         if (onRoute) leaveRoute(elapsed())
     }
@@ -557,6 +620,7 @@ internal class VehicleMotion(
         lastObsMs = obsMs
         lastFixRecvMs = now
         direction(heading, moveVec)?.let { lastDir = it }
+        if (!onRoute) updateDir(np)   // na trase (predikce) směr nastavuje positionAt
 
         if (snap || haversineMeters(shown, np) > TELEPORT_M) {
             leaveRoute(now)
@@ -707,6 +771,8 @@ internal class VehicleMotion(
         sDisp = (sDisp + vDisp * dt).coerceAtMost(maxOf(sDisp, sLimit)).coerceIn(0.0, r.totalMeters)
         if (sDisp >= sLimit && vCmd == 0.0) vDisp = 0.0
 
+        val tan = r.smoothTangentAt(sDisp)
+        if (tan.first != 0.0 || tan.second != 0.0) { dirE = tan.first; dirN = tan.second }
         var pos = r.pointAt(sDisp)
         if (gliding) {
             if (glideT0 == NOT_STARTED) glideT0 = now

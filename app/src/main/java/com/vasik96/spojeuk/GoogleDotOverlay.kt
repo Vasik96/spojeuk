@@ -239,6 +239,12 @@ internal class DotPainter(private val context: Context) {
             val y = (-dx * s + dy * c + cy).toFloat()
             val bmp = labels[hl]
             if (bmp != null) {
+                nubPlacement(bmp, x, y, layer.dirX[hl], layer.dirY[hl], c, s, big = true)?.let { nb ->
+                    canvas.save()
+                    canvas.rotate(nubDeg, nubX, nubY)
+                    canvas.drawBitmap(nb, nubX - nb.width / 2f, nubY - nb.height / 2f, bmpPaint)
+                    canvas.restore()
+                }
                 canvas.drawBitmap(bmp, x - bmp.width / 2f, y - bmp.height / 2f, bmpPaint)
             } else {
                 val rr = HL_DP / 2 * density
@@ -272,6 +278,8 @@ internal class DotPainter(private val context: Context) {
         val lates = layer.late
         val christmases = layer.christmas
         val labels = layer.label
+        val dirX = layer.dirX
+        val dirY = layer.dirY
         val hl = layer.hl
         val appearAt = layer.appearAt
         val labelAt = layer.labelAt
@@ -334,6 +342,12 @@ internal class DotPainter(private val context: Context) {
                 PASS_LABELS -> lb!!
                 else -> dotFor(colors[i], lates[i], christmases[i])
             }
+            // šipka směru pod štítek (štítek kryje její základnu)
+            if (bmp === lb) {
+                nubPlacement(bmp, x, y, dirX[i], dirY[i], c, s, big = false)?.let { nb ->
+                    quadRotated(canvas, nb, nubX, nubY, nubCos, nubSin, va * la)
+                }
+            }
             // stojící vozidlo na celé pixely => bitmapa 1:1, ostrá; jedoucí sub-pixelově (zaokrouhlení by pomalý vůz
             // posouval po skocích o pixel, viditelné trhání)
             quad(canvas, bmp, snap(x - bmp.width / 2f, mv), snap(y - bmp.height / 2f, mv), va * la)
@@ -366,6 +380,59 @@ internal class DotPainter(private val context: Context) {
     }
 
     private fun snap(v: Float, moving: Boolean) = if (moving) v else Math.round(v).toFloat()
+
+    // výsledek nubPlacement (bez alokací, kreslí se pro každé vozidlo v každém snímku)
+    private var nubX = 0f
+    private var nubY = 0f
+    private var nubCos = 1f
+    private var nubSin = 0f
+    private var nubDeg = 0f
+    private var lastNubColor = 0
+    private var lastNubBig = false
+    private var lastNub: Bitmap? = null
+    private val density = context.resources.displayMetrics.density
+
+    /**
+     * Kam patří šipka směru štítku [lb] se středem [x], [y]: na obvod tvaru ve směru jízdy ([ddx], [ddy] před otočením
+     * mapy, [c]/[s] = otočení). Vrací bitmapu šipky a polohu / úhel nastaví do nub*; null = směr neznámý.
+     */
+    private fun nubPlacement(lb: Bitmap, x: Float, y: Float, ddx: Float, ddy: Float, c: Double, s: Double, big: Boolean): Bitmap? {
+        if (ddx == 0f && ddy == 0f) return null
+        val shape = markerShapeOf(lb) ?: return null
+        val ux = (ddx * c + ddy * s).toFloat()
+        val uy = (-ddx * s + ddy * c).toFloat()
+        val len = kotlin.math.sqrt(ux * ux + uy * uy)
+        if (len < 1e-3f) return null
+        val nx = ux / len
+        val ny = uy / len
+        val nb = if (shape.nubColor == lastNubColor && big == lastNubBig && lastNub != null) lastNub!!
+            else nubBitmap(context, shape.nubColor, big).also { lastNub = it; lastNubColor = shape.nubColor; lastNubBig = big }
+        val dist = shape.edgeDistance(nx, ny) + nb.height / 2f - NUB_OVERLAP_DP * density
+        nubX = x + nx * dist
+        nubY = y + shape.cyOff + ny * dist
+        // šipka v bitmapě míří nahoru (0, -1); otočení na (nx, ny): sin = nx, cos = -ny
+        nubSin = nx
+        nubCos = -ny
+        nubDeg = Math.toDegrees(kotlin.math.atan2(nx.toDouble(), -ny.toDouble())).toFloat()
+        return nb
+    }
+
+    /** Otočený obrázek (střed [cx], [cy], otočení cos / sin) do dávky. */
+    private fun quadRotated(canvas: android.graphics.Canvas, bmp: Bitmap, cx: Float, cy: Float, cos: Float, sin: Float, alpha: Float) {
+        if (alpha <= 0.004f) return
+        val sp = atlas.get(bmp)
+        if (sp == null) {
+            val a = bmpPaint.alpha
+            bmpPaint.alpha = (a * alpha).toInt().coerceIn(0, 255)
+            canvas.save()
+            canvas.rotate(Math.toDegrees(kotlin.math.atan2(sin.toDouble(), cos.toDouble())).toFloat(), cx, cy)
+            canvas.drawBitmap(bmp, cx - bmp.width / 2f, cy - bmp.height / 2f, bmpPaint)
+            canvas.restore()
+            bmpPaint.alpha = a
+            return
+        }
+        batch(sp.page).addRotated(cx, cy, sp, cos, sin, alpha)
+    }
 
     /** Čtyřúhelníky jedné stránky atlasu (pozice, souřadnice v atlasu, indexy trojúhelníků). */
     private class Batch {
@@ -400,11 +467,30 @@ internal class DotPainter(private val context: Context) {
             verts[v + 2] = right; verts[v + 3] = top
             verts[v + 4] = right; verts[v + 5] = bottom
             verts[v + 6] = left; verts[v + 7] = bottom
+            texCoords(v, sp)
+            quads++
+        }
+
+        /** Čtyřúhelník otočený kolem středu [cx], [cy] (cos / sin úhlu po směru hodinových ručiček). */
+        fun addRotated(cx: Float, cy: Float, sp: SpriteAtlas.Sprite, cos: Float, sin: Float, alpha: Float) {
+            if (quads >= MAX_QUADS) return
+            // průhlednost a růst polí stejně jako add(); pak vrcholy přepsat otočenými
+            add(0f, 0f, sp, alpha)
+            val v = (quads - 1) * 8
+            val hw = sp.w / 2f
+            val hh = sp.h / 2f
+            fun put(o: Int, lx: Float, ly: Float) {
+                verts[v + o] = cx + lx * cos - ly * sin
+                verts[v + o + 1] = cy + lx * sin + ly * cos
+            }
+            put(0, -hw, -hh); put(2, hw, -hh); put(4, hw, hh); put(6, -hw, hh)
+        }
+
+        private fun texCoords(v: Int, sp: SpriteAtlas.Sprite) {
             texs[v] = sp.u; texs[v + 1] = sp.v
             texs[v + 2] = sp.u + sp.w; texs[v + 3] = sp.v
             texs[v + 4] = sp.u + sp.w; texs[v + 5] = sp.v + sp.h
             texs[v + 6] = sp.u; texs[v + 7] = sp.v + sp.h
-            quads++
         }
 
         private fun grow() {

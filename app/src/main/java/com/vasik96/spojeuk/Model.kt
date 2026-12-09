@@ -132,7 +132,30 @@ data class Journey(
     val rideDepDt: LocalDateTime get() = day.atStartOfDay().plusSeconds(rideSec.toLong())
 }
 
-data class VehicleTripInfo(val finalStop: String?, val nextStop: String?)
+data class VehicleTripInfo(
+    val finalStop: String?,
+    val nextStop: String?,
+    /** Vůz stojí na konečné / v točně (nebo spoj ještě nevyjel); null = je na trase. */
+    val layover: Layover? = null,
+)
+
+/** Stání vozu mimo jízdu: na výchozí zastávce před odjezdem, nebo na konečné po dojezdu. */
+data class Layover(
+    val kind: Kind,
+    /** Zastávka, kde vůz stojí (výchozí / konečná). */
+    val stop: String?,
+    /** Kdy vyjede (epoch ms, jízdní řád + kladné zpoždění); null = neznámo (po dojezdu další spoj neznáme). */
+    val departAtMs: Long?,
+) {
+    enum class Kind {
+        /** Stojí na výchozí zastávce (v točně) a čeká na odjezd. */
+        AT_START,
+        /** Spoj podle JŘ ještě nevyjel, vůz ale na výchozí zastávce není (přejezd, odstavná plocha). */
+        BEFORE_START,
+        /** Dojel na konečnou. */
+        AT_END,
+    }
+}
 
 // ───────────────────────── živé polohy ─────────────────────────
 
@@ -211,6 +234,19 @@ fun baseVehicleId(id: Int): Int {
         }
     }
     return id
+}
+
+private fun Vehicle.isUstiSource() =
+    source == SourceIds.DUK || source == SourceIds.DPMUL || SourceIds.DUK in sources || SourceIds.DPMUL in sources
+
+/**
+ * Stejný fyzický vůz podle čísla, i když ho jednou hlásí DÚK (300451) a jindy DPMÚL (451). Jen mezi ústeckými
+ * zdroji: čísla vozů jiných dopravců (PID, PMDP…) se s nimi překrývají, takže by se jinak spároval vůz z Prahy.
+ */
+fun sameVehicleById(a: Vehicle, b: Vehicle): Boolean {
+    if (a.id == 0 || b.id == 0) return false
+    if (a.source == b.source) return a.id == b.id
+    return a.isUstiSource() && b.isUstiSource() && sameVehicleId(a.id, b.id)
 }
 
 /** Porovná dvě ID vozidel s ohledem na možný kód ústeckého MHD DÚK (předpona 30). */

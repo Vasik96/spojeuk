@@ -3,7 +3,7 @@ package com.vasik96.spojeuk
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 
-private fun fmtMinutes(m: Long): String = when {
+internal fun fmtMinutes(m: Long): String = when {
     m < 60 -> tr(R.string.fmt_min, m.toInt())
     m % 60 == 0L -> tr(R.string.fmt_h, (m / 60).toInt())
     else -> tr(R.string.fmt_h_min, (m / 60).toInt(), (m % 60).toInt())

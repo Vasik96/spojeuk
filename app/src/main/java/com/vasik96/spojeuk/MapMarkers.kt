@@ -48,13 +48,17 @@ internal object HighlightPalette {
     }
 }
 
-/** Tramvaje a metro mají vlastní barvu (zpoždění barvou nejde): zpoždění > 3 min (pro červený rámeček), jinak 0. */
-internal fun lateMinutes(v: Vehicle): Int {
-    val s = vehicleStyle(v)
-    val own = s == VehicleStyle.TRAM || s == VehicleStyle.METRO || s == VehicleStyle.METRO_A ||
-            s == VehicleStyle.METRO_B || s == VehicleStyle.METRO_C
-    return if (own && v.delay > 3) v.delay.coerceAtMost(99) else 0
-}
+/**
+ * Zpoždění pro obrys štítku: > 3 min = červený obrys (jinak zelený), u všech druhů dopravy. Výplň zůstává v barvě
+ * druhu (dřív byl zpožděný autobus celý červený). 0 = včas.
+ */
+internal fun lateMinutes(v: Vehicle): Int = if (v.delay > LATE_THRESHOLD_MIN) v.delay.coerceAtMost(99) else 0
+
+/** Od kolika minut zpoždění (víc než) je vůz "zpožděný" (červený obrys, stejně jako odznak v detailu). */
+internal const val LATE_THRESHOLD_MIN = 3
+
+/** Obrys štítku vozu, který jede včas (světlá zelená, odliší se i od tmavě zelené výplně autobusu). */
+internal const val ONTIME_COLOR = 0xFF69F0AE.toInt()
 
 /** Hotová bitmapa štítku, nebo null (nic nekreslí). */
 internal fun cachedMarkerBitmap(key: String): Bitmap? = markerIconCache[key]?.bitmap
@@ -137,7 +141,7 @@ internal fun vehicleStyle(v: Vehicle): VehicleStyle {
     }
 
     return when (mode) {
-        "trolleybus" -> if (v.delay > 3) VehicleStyle.TROLLEYBUS_LATE else VehicleStyle.TROLLEYBUS
+        "trolleybus" -> VehicleStyle.TROLLEYBUS   // zpoždění ukazuje obrys štítku ([lateMinutes]), ne výplň
         "train" -> VehicleStyle.TRAIN
         "tram" -> VehicleStyle.TRAM
         "ferry" -> VehicleStyle.FERRY
@@ -148,7 +152,7 @@ internal fun vehicleStyle(v: Vehicle): VehicleStyle {
             "C" -> VehicleStyle.METRO_C
             else -> VehicleStyle.METRO
         }
-        else -> if (v.train) VehicleStyle.TRAIN else if (v.delay > 3) VehicleStyle.BUS_LATE else VehicleStyle.BUS
+        else -> if (v.train) VehicleStyle.TRAIN else VehicleStyle.BUS
     }
 }
 
@@ -215,6 +219,9 @@ private fun createLineMarkerDrawable(
 
     val textSizeDp = when (phase) { 1 -> 17; 2 -> 15; else -> 13 }
     val heightDp = when (phase) { 1 -> 38; 2 -> 32; else -> 26 }
+    // krátká linka (do 3 znaků) = kruh se šipkou směru na obvodu; delší zůstává kapslí (písmo by se muselo zmenšit moc)
+    val circle = line.length <= 3
+    val circleDp = when (phase) { 1 -> 44; 2 -> 38; else -> 31 }
     val padDp = if (highlighted) 26 else 18
     val strokePx = if (highlighted) 2.5f * density else 0f
 
@@ -244,14 +251,22 @@ private fun createLineMarkerDrawable(
             textPaint.textSize = maxOf(minSizePx, textPaint.textSize * maxTextWidthPx / fullWidthPx)
         }
     }
+    if (circle) {
+        // text se musí vejít do kruhu s okrajem; "451" se proti kapsli jen nepatrně zmenší
+        val maxTextPx = (circleDp - 7) * density
+        val wPx = textPaint.measureText(displayLine)
+        if (wPx > maxTextPx) textPaint.textSize = maxOf(9f * density, textPaint.textSize * maxTextPx / wPx)
+    }
     val textWidthPx = textPaint.measureText(displayLine)
 
-    val pillWidthPx = maxOf((36 * density).toInt(), (textWidthPx + effectivePadDp * density).toInt())
-    val pillHeightPx = (heightDp * density).toInt()
+    val pillWidthPx = if (circle) (circleDp * density).toInt()
+        else maxOf((36 * density).toInt(), (textWidthPx + effectivePadDp * density).toInt())
+    val pillHeightPx = if (circle) pillWidthPx else (heightDp * density).toInt()
 
     val xmasTopPx = if (christmas) (10 * density).toInt() else 0
-    // zpožděná tramvaj / metro: červený rámeček KOLEM štítku (bitmapa se o něj zvětší, barevná část zůstane stejně velká)
-    val lateRing = if (late > 0 && !highlighted) (4f * density).toInt() else 0
+    // obrys KOLEM štítku: zelený = včas, červený = zpoždění (bitmapa se o něj zvětší, barevná část zůstane stejně velká)
+    val lateRing = if (!highlighted) kotlin.math.round(2.5f * density).toInt() else 0
+    val ringColor = if (late > 0) LATE_COLOR else ONTIME_COLOR
     val widthPx = pillWidthPx + 2 * lateRing
     val heightPx = pillHeightPx + 2 * lateRing + xmasTopPx
 
@@ -276,7 +291,7 @@ private fun createLineMarkerDrawable(
     val radius = rect.height() / 2f
     if (lateRing > 0) {
         val outer = RectF(0f, xmasTopPx.toFloat(), (pillWidthPx + 2 * lateRing).toFloat(), heightPx.toFloat())
-        canvas.drawRoundRect(outer, outer.height() / 2f, outer.height() / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LATE_COLOR })
+        canvas.drawRoundRect(outer, outer.height() / 2f, outer.height() / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ringColor })
     }
     canvas.drawRoundRect(rect, radius, radius, bgPaint)
 
@@ -372,10 +387,82 @@ private fun createLineMarkerDrawable(
     val textY = pillTop + (rect.height() / 2f) - ((textPaint.descent() + textPaint.ascent()) / 2f)
     canvas.drawText(displayLine, lateRing + pillWidthPx / 2f, textY, textPaint)
 
+    // obrys pro šipku směru: vnější tvar (i s červeným rámečkem zpoždění), střed vůči středu bitmapy
+    markerShapes[bitmap] = MarkerShape(
+        halfW = pillWidthPx / 2f + lateRing,
+        radius = pillHeightPx / 2f + lateRing,
+        cyOff = (lateRing + xmasTopPx + pillHeightPx / 2f) - heightPx / 2f,
+        nubColor = if (lateRing > 0) ringColor else bgColor,
+    )
+
     val drawable = bitmap.toDrawable(context.resources)
     markerIconCache[key] = drawable
     return drawable
 }
+
+// ───────────────────────── šipka směru jízdy ─────────────────────────
+
+/**
+ * Tvar štítku (kruh nebo kapsle) pro přilepení šipky směru: [halfW] = polovina šířky, [radius] = poloměr oblouku
+ * (u kruhu halfW == radius), [cyOff] = posun středu tvaru od středu bitmapy (vánoční mašle nahoře), vše v px.
+ */
+internal class MarkerShape(val halfW: Float, val radius: Float, val cyOff: Float, val nubColor: Int) {
+    /**
+     * Vzdálenost od středu tvaru k jeho okraji ve směru (ux, uy) (jednotkový vektor na obrazovce). Kapsle = úsečka
+     * s poloměrem: rovná část nahoře / dole, jinak půlkruh na konci.
+     */
+    fun edgeDistance(ux: Float, uy: Float): Float {
+        val flat = halfW - radius
+        if (flat <= 0.5f) return radius
+        val ay = kotlin.math.abs(uy)
+        if (ay > 1e-4f) {
+            val t = radius / ay
+            if (kotlin.math.abs(t * ux) <= flat) return t
+        }
+        val cx = if (ux >= 0f) flat else -flat
+        val dc = ux * cx
+        return dc + kotlin.math.sqrt((dc * dc - cx * cx + radius * radius).coerceAtLeast(0f))
+    }
+}
+
+private val markerShapes = ConcurrentHashMap<Bitmap, MarkerShape>()
+
+/** Tvar štítku [bmp] (jen pro bitmapy z [markerBitmap] / [prerenderMarker]); null = neznámý (bez šipky). */
+internal fun markerShapeOf(bmp: Bitmap): MarkerShape? = markerShapes[bmp]
+
+private val nubCache = ConcurrentHashMap<Long, Bitmap>()
+
+/** Přesah základny šipky pod štítek (kryje ho štítek nakreslený navrch, ať mezi nimi není spára). */
+internal const val NUB_OVERLAP_DP = 2.5f
+
+/**
+ * Šipka směru: zaoblený trojúhelník špičkou nahoru v barvě štítku. Overlay ji otočí podle směru jízdy a přilepí
+ * na obvod štítku; spodní [NUB_OVERLAP_DP] leží pod štítkem.
+ */
+internal fun nubBitmap(ctx: Context, color: Int, big: Boolean): Bitmap =
+    nubCache.getOrPut((color.toLong() shl 1) or (if (big) 1L else 0L)) {
+        val d = ctx.resources.displayMetrics.density
+        val wDp = if (big) 15f else 12f
+        val hDp = (if (big) 8f else 6.5f) + NUB_OVERLAP_DP
+        val w = kotlin.math.ceil(wDp * d).toInt()
+        val h = kotlin.math.ceil(hDp * d).toInt()
+        val bmp = createBitmap(w, h)
+        val c = Canvas(bmp)
+        val path = android.graphics.Path().apply {
+            moveTo(0f, h.toFloat())
+            lineTo(w / 2f, 0.6f * d)
+            lineTo(w.toFloat(), h.toFloat())
+            close()
+        }
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.FILL_AND_STROKE
+            strokeWidth = 1.2f * d
+            strokeJoin = Paint.Join.ROUND
+            pathEffect = android.graphics.CornerPathEffect(2f * d)   // zaoblená špička, ne jehla
+        })
+        bmp
+    }
 
 // ───────────────────────── šipky na trase ─────────────────────────
 

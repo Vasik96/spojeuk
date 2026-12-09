@@ -105,6 +105,12 @@
     <string name="vd_on_time">Včas (0 min)</string>
     <string name="vd_next_stop">Příští zastávka: %1$s</string>
     <string name="vd_final_stop">Konečná zastávka: %1$s</string>
+    <string name="vd_layover_start">Čeká na konečné</string>
+    <string name="vd_layover_before">Spoj ještě nevyjel</string>
+    <string name="vd_layover_end">Dojel na konečnou</string>
+    <string name="vd_layover_departs">Vyjede v %1$s · za %2$s</string>
+    <string name="vd_layover_departs_from">Z %1$s vyjede v %2$s · za %3$s</string>
+    <string name="vd_layover_departing">Právě vyjíždí (odjezd %1$s)</string>
     <string name="vd_operator">Dopravce: %1$s</string>
     <string name="vd_ac">Klimatizace</string>
     <string name="vd_accessible">Bezbariérový</string>
