@@ -433,39 +433,67 @@ private val markerShapes = ConcurrentHashMap<Bitmap, MarkerShape>()
 /** Tvar štítku [bmp] (jen pro bitmapy z [markerBitmap] / [prerenderMarker]); null = neznámý (bez šipky). */
 internal fun markerShapeOf(bmp: Bitmap): MarkerShape? = markerShapes[bmp]
 
-private val nubCache = ConcurrentHashMap<Long, Bitmap>()
+private val nubCache = ConcurrentHashMap<Long, Nub>()
 
-/** Přesah základny šipky pod štítek (kryje ho štítek nakreslený navrch, ať mezi nimi není spára). */
-internal const val NUB_OVERLAP_DP = 2.5f
+/** Jak daleko za obvod štítku sahá špička šipky směru (běžný / zvýrazněný štítek). */
+private const val NUB_REACH_DP = 8.26f
+private const val NUB_REACH_BIG_DP = 10.16f
+
+/** Šipka směru: bitmapa (špička nahoru) a vzdálenost jejího středu od středu štítku v px. */
+internal class Nub(val bitmap: Bitmap, val dist: Float)
+
+/** Tvar šipky: kde bok šipky vychází z kruhu (úhel od osy) a poloviční úhel špičky; bok je plynulý oblouk. */
+private const val NUB_BASE_DEG = 35.0
+private const val NUB_TIP_DEG = 33.0
 
 /**
- * Šipka směru: zaoblený trojúhelník špičkou nahoru v barvě obrysu štítku (bez obrysu v barvě štítku). Overlay
- * ji otočí podle směru jízdy a přilepí na obvod štítku; spodní [NUB_OVERLAP_DP] leží pod štítkem.
+ * Šipka směru pro kruhový štítek s vnějším poloměrem [radius] px, v barvě obrysu štítku (bez obrysu v barvě štítku).
+ * Bok vychází z obrysu kousek od osy (šipka zůstává vepředu, nesahá do stran) ve směru tečny ke kruhu a plynulou
+ * křivkou přechází do rovné hrany ke špičce, takže na obrys navazuje bez zlomu. Základna leží kousek uvnitř kruhu,
+ * štítek nakreslený navrch ji zakryje. Overlay šipku otočí podle směru jízdy.
  */
-internal fun nubBitmap(ctx: Context, color: Int, big: Boolean): Bitmap =
-    nubCache.getOrPut((color.toLong() shl 1) or (if (big) 1L else 0L)) {
+internal fun nubBitmap(ctx: Context, color: Int, radius: Float, big: Boolean): Nub {
+    val rq = kotlin.math.round(radius * 4f).toLong()
+    return nubCache.getOrPut(((color.toLong() and 0xFFFFFFFFL) shl 24) or (rq shl 1) or (if (big) 1L else 0L)) {
         val d = ctx.resources.displayMetrics.density
-        val wDp = if (big) 19.05f else 15.24f
-        val hDp = (if (big) 10.16f else 8.26f) + NUB_OVERLAP_DP
-        val w = kotlin.math.ceil(wDp * d).toInt()
-        val h = kotlin.math.ceil(hDp * d).toInt()
+        val r = radius
+        val reach = (if (big) NUB_REACH_BIG_DP else NUB_REACH_DP) * d
+        val t = r + reach                               // špička od středu štítku
+        val unit = reach / 8.26f                        // délky křivky úměrně velikosti šipky
+        val a0 = Math.toRadians(NUB_BASE_DEG).toFloat()
+        val b = Math.toRadians(NUB_TIP_DEG).toFloat()
+        val sa = kotlin.math.sin(a0); val ca = kotlin.math.cos(a0)
+        val sb = kotlin.math.sin(b); val cb = kotlin.math.cos(b)
+        val tipPad = 0.6f * d
+        val w = kotlin.math.ceil(2f * r * sa + 2f).toInt()
+        val cx = w / 2f
+        val cy = tipPad + t                             // střed štítku v souřadnicích bitmapy (pod ní)
+        val h = kotlin.math.ceil(cy - 0.9f * r * ca).toInt()
+        // body v souřadnicích štítku (x doprava, y ke špičce) → bitmapa
+        fun bx(x: Float) = cx + x
+        fun by(y: Float) = cy - y
+        val path = android.graphics.Path()
+        // m = -1 levý bok (od kruhu ke špičce), +1 pravý (od špičky ke kruhu)
+        val p0x = r * sa; val p0y = r * ca             // výstup z kruhu (pravý bok)
+        val ex = sb * 1.6f * unit; val ey = t - cb * 1.6f * unit   // konec boku před zaoblenou špičkou
+        val k1 = 3.5f * unit; val k2 = 4f * unit
+        val p1x = p0x - ca * k1; val p1y = p0y + sa * k1             // tečna ke kruhu v bodě výstupu
+        val p2x = ex + sb * k2; val p2y = ey - cb * k2               // rovná hrana ke špičce
+        path.moveTo(bx(-p0x * 0.9f), by(p0y * 0.9f))
+        path.lineTo(bx(-p0x), by(p0y))
+        path.cubicTo(bx(-p1x), by(p1y), bx(-p2x), by(p2y), bx(-ex), by(ey))
+        path.quadTo(bx(0f), by(t), bx(ex), by(ey))
+        path.cubicTo(bx(p2x), by(p2y), bx(p1x), by(p1y), bx(p0x), by(p0y))
+        path.lineTo(bx(p0x * 0.9f), by(p0y * 0.9f))
+        path.close()
         val bmp = createBitmap(w, h)
-        val c = Canvas(bmp)
-        val path = android.graphics.Path().apply {
-            moveTo(0f, h.toFloat())
-            lineTo(w / 2f, 0.6f * d)
-            lineTo(w.toFloat(), h.toFloat())
-            close()
-        }
-        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        Canvas(bmp).drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
-            style = Paint.Style.FILL_AND_STROKE
-            strokeWidth = 1.2f * d
-            strokeJoin = Paint.Join.ROUND
-            pathEffect = android.graphics.CornerPathEffect(2f * d)   // zaoblená špička, ne jehla
+            style = Paint.Style.FILL
         })
-        bmp
+        Nub(bmp, cy - h / 2f)
     }
+}
 
 // ───────────────────────── šipky na trase ─────────────────────────
 

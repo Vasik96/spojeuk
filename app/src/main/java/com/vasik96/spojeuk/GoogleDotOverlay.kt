@@ -401,7 +401,8 @@ internal class DotPainter(private val context: Context) {
     private var nubDeg = 0f
     private var lastNubColor = 0
     private var lastNubBig = false
-    private var lastNub: Bitmap? = null
+    private var lastNubR = -1f
+    private var lastNub: Nub? = null
     private val density = context.resources.displayMetrics.density
 
     /**
@@ -417,9 +418,11 @@ internal class DotPainter(private val context: Context) {
         if (len < 1e-3f) return null
         val nx = ux / len
         val ny = uy / len
-        val nb = if (shape.nubColor == lastNubColor && big == lastNubBig && lastNub != null) lastNub!!
-            else nubBitmap(context, shape.nubColor, big).also { lastNub = it; lastNubColor = shape.nubColor; lastNubBig = big }
-        val dist = shape.edgeDistance(nx, ny) + nb.height / 2f - NUB_OVERLAP_DP * density
+        val r = shape.edgeDistance(nx, ny)
+        val nub = lastNub?.takeIf { shape.nubColor == lastNubColor && big == lastNubBig && r == lastNubR }
+            ?: nubBitmap(context, shape.nubColor, r, big).also { lastNub = it; lastNubColor = shape.nubColor; lastNubBig = big; lastNubR = r }
+        val nb = nub.bitmap
+        val dist = nub.dist
         nubX = x + nx * dist
         nubY = y + shape.cyOff + ny * dist
         // šipka v bitmapě míří nahoru (0, -1); otočení na (nx, ny): sin = nx, cos = -ny
