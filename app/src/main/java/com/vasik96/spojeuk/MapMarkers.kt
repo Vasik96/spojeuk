@@ -22,10 +22,10 @@ private val markerIconCache = ConcurrentHashMap<String, BitmapDrawable>()
 
 // ── štítky vozidel: bitmapa se kreslí na pozadí (prerenderMarker), overlay na mapě si bere hotové (cachedMarkerBitmap) ──
 
-internal fun labelKey(line: String, style: VehicleStyle, phase: Int, late: Int = 0, christmas: Boolean = false): String {
+internal fun labelKey(line: String, style: VehicleStyle, phase: Int, late: Int = 0, christmas: Boolean = false, terminus: Boolean = false): String {
     // zvýrazněné štítky závisí na barvách motivu: verze palety v klíči, ať se po změně motivu nevezme stará bitmapa
     val base = if (phase != 0) "$line:${style.name}:$phase:p${HighlightPalette.version}" else "$line:${style.name}:$phase"
-    val xmas = if (christmas) ":xmas" else ""
+    val xmas = (if (christmas) ":xmas" else "") + (if (terminus) ":term" else "")
     return if (late > 0) "$base:late$xmas" else "$base$xmas"
 }
 
@@ -58,18 +58,35 @@ internal fun lateMinutes(v: Vehicle): Int = if (v.delay > LATE_THRESHOLD_MIN) v.
 internal const val LATE_THRESHOLD_MIN = 3
 
 /** Obrys štítku vozu, který jede včas (světlá zelená, odliší se i od tmavě zelené výplně autobusu). */
-internal const val ONTIME_COLOR = 0xFF69F0AE.toInt()
+internal const val ONTIME_COLOR = 0xFF4CE05A.toInt()
 
 /** Hotová bitmapa štítku, nebo null (nic nekreslí). */
 internal fun cachedMarkerBitmap(key: String): Bitmap? = markerIconCache[key]?.bitmap
 
 /** Nakreslí bitmapu štítku do cache. Bezpečné volat mimo hlavní vlákno. */
-internal fun prerenderMarker(ctx: Context, line: String, style: VehicleStyle, phase: Int, late: Int = 0, christmas: Boolean = false) {
-    createLineMarkerDrawable(ctx, line, style, phase, late, christmas)
+internal fun prerenderMarker(ctx: Context, line: String, style: VehicleStyle, phase: Int, late: Int = 0, christmas: Boolean = false, terminus: Boolean = false) {
+    createLineMarkerDrawable(ctx, line, style, phase, late, christmas, terminus)
 }
 
-internal fun markerBitmap(ctx: Context, line: String, style: VehicleStyle, phase: Int, late: Int = 0, christmas: Boolean = false): Bitmap =
-    createLineMarkerDrawable(ctx, line, style, phase, late, christmas).bitmap
+internal fun markerBitmap(ctx: Context, line: String, style: VehicleStyle, phase: Int, late: Int = 0, christmas: Boolean = false, terminus: Boolean = false): Bitmap =
+    createLineMarkerDrawable(ctx, line, style, phase, late, christmas, terminus).bitmap
+
+private val TRAIN_KIND_NUMBER = Regex("""^([A-Za-z]{1,3})\s+\d+$""")
+
+/**
+ * Text štítku na mapě: u vlaků s označením "druh číslo" ("Os 12345", "R 1322") jen druh, ať se vejde do kruhu
+ * čitelným písmem; celé označení je v detailu vozu. Linky (U1, S4, 451) beze změny.
+ */
+internal fun mapLabelText(v: Vehicle): String {
+    if (!v.train) return v.line
+    return TRAIN_KIND_NUMBER.matchEntire(v.line.trim())?.groupValues?.get(1) ?: v.line
+}
+
+/** Obrys štítku vozu stojícího v točně (a výplň jeho tečky při oddálení, kde obrys není vidět). */
+internal const val TERMINUS_COLOR = 0xFFFDD835.toInt()
+
+/** Barva tečky / výplně vozu: v točně žlutá, jinak podle druhu. */
+internal fun vehicleFill(v: Vehicle, style: VehicleStyle): Int = if (v.atTerminus && !v.christmas) TERMINUS_COLOR else vehicleColor(style, 0)
 
 /**
  * Barevná skupina vozu (štítek i tečka). Autobusy podle zpoždění, ostatní druhy dopravy vlastní barvou
@@ -209,20 +226,18 @@ internal fun dotBitmap(ctx: Context, color: Int, late: Boolean = false, christma
 
 /** phase: 0 = normální, 1 = zvýraznění A (primary, velká), 2 = zvýraznění B (tertiary, menší); viz [HighlightPalette]. */
 private fun createLineMarkerDrawable(
-    context: Context, line: String, vs: VehicleStyle, phase: Int, late: Int = 0, christmas: Boolean = false
+    context: Context, line: String, vs: VehicleStyle, phase: Int, late: Int = 0, christmas: Boolean = false,
+    terminus: Boolean = false,
 ): BitmapDrawable {
-    val key = labelKey(line, vs, phase, late, christmas)
+    val key = labelKey(line, vs, phase, late, christmas, terminus)
     markerIconCache[key]?.let { return it }
 
     val density = context.resources.displayMetrics.density
     val highlighted = phase != 0
 
     val textSizeDp = when (phase) { 1 -> 17; 2 -> 15; else -> 13 }
-    val heightDp = when (phase) { 1 -> 38; 2 -> 32; else -> 26 }
-    // krátká linka (do 3 znaků) = kruh se šipkou směru na obvodu; delší zůstává kapslí (písmo by se muselo zmenšit moc)
-    val circle = line.length <= 3
-    val circleDp = when (phase) { 1 -> 44; 2 -> 38; else -> 31 }
-    val padDp = if (highlighted) 26 else 18
+    // každý štítek je kruh (se šipkou směru na obvodu); delší linka (vlaky, "X12") se vejde zmenšeným písmem
+    val circleDp = when (phase) { 1 -> 40; 2 -> 34; else -> 28 }
     val strokePx = if (highlighted) 2.5f * density else 0f
 
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -236,37 +251,25 @@ private fun createLineMarkerDrawable(
         textAlign = Paint.Align.CENTER
     }
 
-    // Linka se nikdy neořezává. Marker se nejdřív roztáhne do šířky (až po maxWidthDp)
-    // a písmo se zmenšuje jen o tolik, o kolik je to nutné, aby se text vešel.
+    // Linka se nikdy neořezává: písmo se zmenší, dokud se text nevejde do kruhu (s okrajem, kruh je kulatý a text
+    // rovný, takže je potřeba víc místa pro šířku i výšku řádku).
     val displayLine = line
-    val maxWidthDp = if (highlighted) 84 else 72
-    val longPadDp = if (highlighted) 20 else 12      // u dlouhých linek menší okraje = větší písmo
-    var effectivePadDp = padDp
-    if (displayLine.length > 3) {
-        effectivePadDp = longPadDp
-        val maxTextWidthPx = (maxWidthDp - effectivePadDp) * density
-        val fullWidthPx = textPaint.measureText(displayLine)
-        if (fullWidthPx > maxTextWidthPx) {
-            val minSizePx = 8f * density   // spodní mez čitelnosti
-            textPaint.textSize = maxOf(minSizePx, textPaint.textSize * maxTextWidthPx / fullWidthPx)
-        }
-    }
-    if (circle) {
-        // text se musí vejít do kruhu s okrajem; "451" se proti kapsli jen nepatrně zmenší
-        val maxTextPx = (circleDp - 7) * density
-        val wPx = textPaint.measureText(displayLine)
-        if (wPx > maxTextPx) textPaint.textSize = maxOf(9f * density, textPaint.textSize * maxTextPx / wPx)
-    }
-    val textWidthPx = textPaint.measureText(displayLine)
+    val maxTextPx = (circleDp - 6) * density
+    val wPx = textPaint.measureText(displayLine)
+    if (wPx > maxTextPx) textPaint.textSize = maxOf(6f * density, textPaint.textSize * maxTextPx / wPx)
 
-    val pillWidthPx = if (circle) (circleDp * density).toInt()
-        else maxOf((36 * density).toInt(), (textWidthPx + effectivePadDp * density).toInt())
-    val pillHeightPx = if (circle) pillWidthPx else (heightDp * density).toInt()
+    val pillWidthPx = (circleDp * density).toInt()
+    val pillHeightPx = pillWidthPx
 
     val xmasTopPx = if (christmas) (10 * density).toInt() else 0
-    // obrys KOLEM štítku: zelený = včas, červený = zpoždění (bitmapa se o něj zvětší, barevná část zůstane stejně velká)
-    val lateRing = if (!highlighted) kotlin.math.round(2.5f * density).toInt() else 0
-    val ringColor = if (late > 0) LATE_COLOR else ONTIME_COLOR
+    // obrys KOLEM štítku: žlutý = stojí v točně, jinak zelený = včas / červený = zpoždění (bitmapa se o něj zvětší,
+    // barevná část zůstane stejně velká)
+    val lateRing = if (!highlighted) kotlin.math.round(2f * density).toInt().coerceAtLeast(1) else 0
+    val ringColor = when {
+        terminus -> TERMINUS_COLOR
+        late > 0 -> LATE_COLOR
+        else -> ONTIME_COLOR
+    }
     val widthPx = pillWidthPx + 2 * lateRing
     val heightPx = pillHeightPx + 2 * lateRing + xmasTopPx
 

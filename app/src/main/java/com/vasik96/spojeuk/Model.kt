@@ -204,6 +204,8 @@ data class Vehicle(
     /** Druh dopravy ze serveru: bus | tram | metro | trolleybus | train | ferry | funicular (prázdné = starší server). */
     val mode: String = "",
     val christmas: Boolean = false,
+    /** Stojí v točně (na výchozí zastávce před odjezdem / na konečné po dojezdu): žlutý obrys štítku na mapě. */
+    val atTerminus: Boolean = false,
     /**
      * Poloha vozu před (aspoň ~20 m) touto polohou, ze sledování pohybu v [HeadingTracker]. Slouží ke zjištění
      * směru jízdy po trase spoje (nezávisle na zatáčkách) tam, kde zdroj azimut nedává (DPMÚL).

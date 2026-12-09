@@ -183,7 +183,7 @@ internal fun GoogleVehicleOverlay(
             val missing = layer.takeMissingLabels()
             if (missing.isNotEmpty()) {
                 withContext(Dispatchers.Default) {
-                    for (v in missing) prerenderMarker(context, v.line, vehicleStyle(v), 0, lateMinutes(v), v.christmas)
+                    for (v in missing) prerenderMarker(context, mapLabelText(v), vehicleStyle(v), 0, lateMinutes(v), v.christmas, v.atTerminus)
                 }
             }
         }

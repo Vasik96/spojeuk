@@ -329,9 +329,9 @@ internal class GoogleVehicleLayer(private val context: Context) {
             val style = vehicleStyle(v)
             val late = lateMinutes(v)
             mStyle[i] = style
-            mColor[i] = vehicleColor(style, 0)
+            mColor[i] = vehicleFill(v, style)
             mLate[i] = late
-            mKey[i] = labelKey(v.line, style, 0, late, v.christmas)
+            mKey[i] = labelKey(mapLabelText(v), style, 0, late, v.christmas, v.atTerminus)
             mLabel[i] = null
         }
         for (i in n until mStyle.size) { mStyle[i] = null; mKey[i] = null; mLabel[i] = null }
@@ -460,7 +460,7 @@ internal class GoogleVehicleLayer(private val context: Context) {
             var lb = when {
                 // zvýrazněné: pulzující štítek (jen pár variant, kreslí se hned); obyčejný štítek se objedná dopředu,
                 // ať je po skončení pulzu hned k dispozici (jinak by štítek na chvíli spadl na tečku)
-                isHl && !dot -> { labelOf(idx, v, order = true); markerBitmap(context, v.line, style, phase, lateMin, v.christmas) }
+                isHl && !dot -> { labelOf(idx, v, order = true); markerBitmap(context, mapLabelText(v), style, phase, lateMin, v.christmas, v.atTerminus) }
                 isHl -> null
                 !dot -> labelOf(idx, v, order = inView)
                 else -> { if (prewarm && inView) labelOf(idx, v, order = true); null }

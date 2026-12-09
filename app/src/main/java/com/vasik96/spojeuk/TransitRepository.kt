@@ -1077,42 +1077,6 @@ class TransitRepository(context: Context? = null) {
         return VehicleTripInfo(lastS.name.takeIf { it.isNotBlank() }, next?.name, layover)
     }
 
-    /**
-     * Stojí vůz v točně? Podle jízdního řádu (spoj ještě nezačal / už skončil) a vzdálenosti od výchozí / konečné
-     * zastávky. Na výchozí zastávce se nevěří zápornému zpoždění (vůz ze zastávky dřív neodjede) a kladné se k odjezdu
-     * přičte (přijel pozdě z minulého spoje). Časy jsou sekundy od půlnoci dne spoje; [dayShift] = spoj ze včerejška.
-     */
-    private fun detectLayover(
-        v: Vehicle,
-        firstDep: Int, firstLat: Double, firstLng: Double, firstName: String?,
-        lastArr: Int, lastLat: Double, lastLng: Double, lastName: String?,
-        dayShift: Boolean,
-    ): Layover? {
-        if (firstDep < 0 || v.ageSec() > 180) return null
-        val nowDt = nowPrague()
-        val nowSec = nowDt.toLocalTime().toSecondOfDay() + if (dayShift) 86400 else 0
-        val lateSec = v.delay.coerceAtLeast(0) * 60
-        val departSec = firstDep + lateSec
-        fun near(lat: Double, lng: Double) =
-            (lat != 0.0 || lng != 0.0) && Geo.distanceM(v.lat, v.lng, lat, lng) <= LAYOVER_RADIUS_M
-        // ještě nevyjel (+ krátká rezerva: zdroj odjezd hlásí s pár desítkami sekund zpoždění)
-        if (nowSec < departSec + LAYOVER_DEPART_GRACE_S) {
-            val baseDay = nowDt.toLocalDate().minusDays(if (dayShift) 1 else 0)
-            val departAtMs = baseDay.atStartOfDay(PRAGUE_ZONE).toInstant().toEpochMilli() + departSec * 1000L
-            return when {
-                near(firstLat, firstLng) -> Layover(Layover.Kind.AT_START, firstName, departAtMs)
-                // daleko před odjezdem a mimo zastávku: spíš špatně přiřazený spoj než přejezd, nic netvrdit
-                departSec - nowSec <= LAYOVER_MAX_LEAD_S -> Layover(Layover.Kind.BEFORE_START, firstName, departAtMs)
-                else -> null
-            }
-        }
-        val plannedNow = nowSec - v.delay * 60
-        if (lastArr >= 0 && plannedNow >= lastArr && near(lastLat, lastLng)) {
-            return Layover(Layover.Kind.AT_END, lastName, null)
-        }
-        return null
-    }
-
     suspend fun vehicleTripInfo(v: Vehicle): VehicleTripInfo = withContext(Dispatchers.IO) {
         val none = VehicleTripInfo(null, null)
         pmdpTrip(v)?.let { return@withContext remoteTripInfo(v, it) }
@@ -1134,14 +1098,7 @@ class TransitRepository(context: Context? = null) {
         if (rel < trip.t0 - 3600 && rel + 86400 <= trip.t1 + 3600) rel += 86400
 
         val next = times.stops.indices.firstOrNull { times.arr[it] > rel }
-        val s0 = tt.stops[times.stops.first()]
-        val sN = tt.stops[times.stops.last()]
-        val layover = detectLayover(
-            v,
-            firstDep = times.dep.firstOrNull() ?: -1, firstLat = s0?.lat ?: 0.0, firstLng = s0?.lng ?: 0.0, firstName = name(0),
-            lastArr = times.arr.lastOrNull() ?: -1, lastLat = sN?.lat ?: 0.0, lastLng = sN?.lng ?: 0.0, lastName = finalName,
-            dayShift = rel >= 86400,
-        )
+        val layover = timetableLayover(v, tt, tid, times, finalName)
         VehicleTripInfo(finalName, next?.let { name(it) }, layover)
     }
 
@@ -1175,15 +1132,6 @@ class TransitRepository(context: Context? = null) {
             }
     }
 }
-
-/** Jak daleko od výchozí / konečné zastávky ještě vůz "stojí v točně" (točny a nádraží bývají rozlehlé). */
-private const val LAYOVER_RADIUS_M = 300.0
-
-/** Po plánovaném odjezdu se ještě chvíli ukazuje "odjíždí", než zdroj pohyb nahlásí. */
-private const val LAYOVER_DEPART_GRACE_S = 60
-
-/** Nejvýš jak dlouho před odjezdem se ukáže "spoj ještě nevyjel", když vůz na výchozí zastávce není. */
-private const val LAYOVER_MAX_LEAD_S = 30 * 60
 
 /** Jak dlouho hledání spojení čeká na čerstvé polohy vozů (živá zpoždění), než použije poslední známé. */
 private const val LIVE_DELAY_WAIT_MS = 1_200L

@@ -340,12 +340,19 @@ class VehicleHub(
         if (tt == null) return withQuickTrainLines(snap)
         if (enrichedStamp != snap.receivedMs || enrichedFor !== tt) {
             val batch = LineKinds.Batch()
-            enriched = snap.vehicles.map { TripEnricher.enrich(it, tt, batch) }
+            enriched = snap.vehicles.map { withTerminus(TripEnricher.enrich(it, tt, batch), tt) }
             LineKinds.applyBatch(batch)
             enrichedStamp = snap.receivedMs
             enrichedFor = tt
         }
         return enriched
+    }
+
+    /** Označí vůz stojící v točně podle přiřazeného spoje (čas se posouvá, takže se počítá s každou dávkou). */
+    private fun withTerminus(v: Vehicle, tt: Timetable): Vehicle {
+        if (v.tid == 0 || v.state == 255) return v
+        val l = runCatching { timetableLayover(v, tt, v.tid) }.getOrNull() ?: return v
+        return if (l.kind == Layover.Kind.AT_START || l.kind == Layover.Kind.AT_END) v.copy(atTerminus = true) else v
     }
 
     private fun withQuickTrainLines(snap: ApiSnapshot): List<Vehicle> {
