@@ -395,7 +395,7 @@ private fun createLineMarkerDrawable(
         halfW = pillWidthPx / 2f + lateRing,
         radius = pillHeightPx / 2f + lateRing,
         cyOff = (lateRing + xmasTopPx + pillHeightPx / 2f) - heightPx / 2f,
-        nubColor = bgColor,
+        nubColor = if (lateRing > 0) ringColor else bgColor,   // šipka v barvě obrysu, plynule na něj navazuje
     )
 
     val drawable = bitmap.toDrawable(context.resources)
@@ -439,14 +439,14 @@ private val nubCache = ConcurrentHashMap<Long, Bitmap>()
 internal const val NUB_OVERLAP_DP = 2.5f
 
 /**
- * Šipka směru: zaoblený trojúhelník špičkou nahoru v barvě štítku. Overlay ji otočí podle směru jízdy a přilepí
- * na obvod štítku; spodní [NUB_OVERLAP_DP] leží pod štítkem.
+ * Šipka směru: zaoblený trojúhelník špičkou nahoru v barvě obrysu štítku (bez obrysu v barvě štítku). Overlay
+ * ji otočí podle směru jízdy a přilepí na obvod štítku; spodní [NUB_OVERLAP_DP] leží pod štítkem.
  */
 internal fun nubBitmap(ctx: Context, color: Int, big: Boolean): Bitmap =
     nubCache.getOrPut((color.toLong() shl 1) or (if (big) 1L else 0L)) {
         val d = ctx.resources.displayMetrics.density
-        val wDp = if (big) 18f else 14.4f
-        val hDp = (if (big) 9.6f else 7.8f) + NUB_OVERLAP_DP
+        val wDp = if (big) 19.05f else 15.24f
+        val hDp = (if (big) 10.16f else 8.26f) + NUB_OVERLAP_DP
         val w = kotlin.math.ceil(wDp * d).toInt()
         val h = kotlin.math.ceil(hDp * d).toInt()
         val bmp = createBitmap(w, h)
