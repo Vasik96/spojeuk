@@ -71,15 +71,15 @@ internal fun prerenderMarker(ctx: Context, line: String, style: VehicleStyle, ph
 internal fun markerBitmap(ctx: Context, line: String, style: VehicleStyle, phase: Int, late: Int = 0, christmas: Boolean = false, terminus: Boolean = false): Bitmap =
     createLineMarkerDrawable(ctx, line, style, phase, late, christmas, terminus).bitmap
 
-private val TRAIN_KIND_NUMBER = Regex("""^([A-Za-z]{1,3})\s+\d+$""")
+private val OS_NUMBER = Regex("""^Os\s+\d+$""")
 
 /**
- * Text štítku na mapě: u vlaků s označením "druh číslo" ("Os 12345", "R 1322") jen druh, ať se vejde do kruhu
- * čitelným písmem; celé označení je v detailu vozu. Linky (U1, S4, 451) beze změny.
+ * Text štítku na mapě: u osobních vlaků ("Os 12345") jen "Os", ostatní vlaky ("R 1322", "LE 1234") celé označení
+ * zmenšeným písmem (vejde se do kruhu). Celé označení je v detailu vozu. Linky (U1, S4, 451) beze změny.
  */
 internal fun mapLabelText(v: Vehicle): String {
     if (!v.train) return v.line
-    return TRAIN_KIND_NUMBER.matchEntire(v.line.trim())?.groupValues?.get(1) ?: v.line
+    return if (OS_NUMBER.matches(v.line.trim())) "Os" else v.line
 }
 
 /** Obrys štítku vozu stojícího v točně (a výplň jeho tečky při oddálení, kde obrys není vidět). */
@@ -235,9 +235,9 @@ private fun createLineMarkerDrawable(
     val density = context.resources.displayMetrics.density
     val highlighted = phase != 0
 
-    val textSizeDp = when (phase) { 1 -> 17; 2 -> 15; else -> 13 }
+    val textSizeDp = when (phase) { 1 -> 15.5f; 2 -> 13.5f; else -> 12f }
     // každý štítek je kruh (se šipkou směru na obvodu); delší linka (vlaky, "X12") se vejde zmenšeným písmem
-    val circleDp = when (phase) { 1 -> 40; 2 -> 34; else -> 28 }
+    val circleDp = when (phase) { 1 -> 36; 2 -> 31; else -> 25 }
     val strokePx = if (highlighted) 2.5f * density else 0f
 
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -395,7 +395,7 @@ private fun createLineMarkerDrawable(
         halfW = pillWidthPx / 2f + lateRing,
         radius = pillHeightPx / 2f + lateRing,
         cyOff = (lateRing + xmasTopPx + pillHeightPx / 2f) - heightPx / 2f,
-        nubColor = if (lateRing > 0) ringColor else bgColor,
+        nubColor = bgColor,
     )
 
     val drawable = bitmap.toDrawable(context.resources)
@@ -445,8 +445,8 @@ internal const val NUB_OVERLAP_DP = 2.5f
 internal fun nubBitmap(ctx: Context, color: Int, big: Boolean): Bitmap =
     nubCache.getOrPut((color.toLong() shl 1) or (if (big) 1L else 0L)) {
         val d = ctx.resources.displayMetrics.density
-        val wDp = if (big) 15f else 12f
-        val hDp = (if (big) 8f else 6.5f) + NUB_OVERLAP_DP
+        val wDp = if (big) 18f else 14.4f
+        val hDp = (if (big) 9.6f else 7.8f) + NUB_OVERLAP_DP
         val w = kotlin.math.ceil(wDp * d).toInt()
         val h = kotlin.math.ceil(hDp * d).toInt()
         val bmp = createBitmap(w, h)

@@ -677,7 +677,7 @@ internal fun MapLibreScreenContent(
                 )
             )
         )
-        // mezilehlé zastávky: tečky kreslí overlay vozidel NAD vozidly (jako web, s hodně vozy přehlednější)
+        // mezilehlé zastávky: tečky kreslí overlay vozidel (pod vozidly)
         overlayLayer.setRouteStops(stopDots, prep.stop, fade = different)
         // začátek a konec (pod autobusy)
         style.addSource(GeoJsonSource("ends-src", FeatureCollection.fromFeatures(prep.ends)))

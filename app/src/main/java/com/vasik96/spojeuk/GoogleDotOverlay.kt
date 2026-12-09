@@ -102,6 +102,9 @@ internal fun GoogleDotOverlay(
 internal class DotPainter(private val context: Context) {
     private val atlas = SpriteAtlas()
     private val batches = ArrayList<Batch>()
+    /** Šipky směru zvlášť: kreslí se celé před štítky (dávky jdou po stránkách atlasu, šipka z pozdější stránky by
+     *  jinak ležela nad obrysem štítku). */
+    private val nubBatches = ArrayList<Batch>()
     private val hlPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)   // bez barvy (alfa paintu by se propsala do bitmapy)
     private var lastColor = 0
@@ -130,9 +133,10 @@ internal class DotPainter(private val context: Context) {
         return bmp
     }
 
-    private fun batch(page: Int): Batch {
-        while (batches.size <= page) batches += Batch()
-        return batches[page]
+    private fun batch(page: Int, nub: Boolean = false): Batch {
+        val list = if (nub) nubBatches else batches
+        while (list.size <= page) list += Batch()
+        return list[page]
     }
 
     fun draw(
@@ -189,7 +193,7 @@ internal class DotPainter(private val context: Context) {
                 }
             }
         }
-        // tečky zastávek zobrazené trasy: nad vozidly (jako web), pod zvýrazněným vozidlem
+        // tečky zastávek zobrazené trasy: pod vozidly
         val drawRouteStops = {
             val bmp = layer.routeStopBmp
             val rx = layer.routeStopWx
@@ -217,6 +221,7 @@ internal class DotPainter(private val context: Context) {
 
         atlas.beginFrame()
         drawStops()
+        drawRouteStops()   // zastávky trasy pod vozidly
         if (!fade.switching()) {
             // běžný snímek: jeden průchod; v režimu teček se (doznívající) štítky ignorují
             pass(canvas, if (fade.dotMode) PASS_DOTS else PASS_ALL, appear, layer, cwx, cwy, world, c, s, cx, cy, minX, maxX, minY, maxY)
@@ -226,8 +231,6 @@ internal class DotPainter(private val context: Context) {
             pass(canvas, PASS_DOTS_LABELED, appear * fade.dotAlpha(), layer, cwx, cwy, world, c, s, cx, cy, minX, maxX, minY, maxY)
             pass(canvas, PASS_LABELS, appear * fade.labelAlpha(), layer, cwx, cwy, world, c, s, cx, cy, minX, maxX, minY, maxY)
         }
-
-        drawRouteStops()
 
         val hlLayer = appear < 0.996f && hl in 0 until n
         if (hlLayer) canvas.saveLayerAlpha(null, (appear * 255f).toInt())
@@ -285,6 +288,7 @@ internal class DotPainter(private val context: Context) {
         val labelAt = layer.labelAt
         val now = SystemClock.elapsedRealtime()
         for (b in batches) b.reset()
+        for (b in nubBatches) b.reset()
         val a255 = (alpha * 255f).toInt().coerceIn(0, 255)
         val translucent = a255 < 254
         val saved = translucent && (mode == PASS_LABELS || mode == PASS_ALL)
@@ -351,6 +355,14 @@ internal class DotPainter(private val context: Context) {
             // stojící vozidlo na celé pixely => bitmapa 1:1, ostrá; jedoucí sub-pixelově (zaokrouhlení by pomalý vůz
             // posouval po skocích o pixel, viditelné trhání)
             quad(canvas, bmp, snap(x - bmp.width / 2f, mv), snap(y - bmp.height / 2f, mv), va * la)
+        }
+        for (p in nubBatches.indices) {
+            val b = nubBatches[p]
+            if (b.quads > 0) {
+                val paint = atlas.paint(p)
+                paint.alpha = paintAlpha
+                b.draw(canvas, paint)
+            }
         }
         for (p in batches.indices) {
             val b = batches[p]
@@ -431,7 +443,7 @@ internal class DotPainter(private val context: Context) {
             bmpPaint.alpha = a
             return
         }
-        batch(sp.page).addRotated(cx, cy, sp, cos, sin, alpha)
+        batch(sp.page, nub = true).addRotated(cx, cy, sp, cos, sin, alpha)
     }
 
     /** Čtyřúhelníky jedné stránky atlasu (pozice, souřadnice v atlasu, indexy trojúhelníků). */
