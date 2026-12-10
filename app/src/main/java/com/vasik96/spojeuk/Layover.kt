@@ -74,6 +74,12 @@ internal const val LAYOVER_RADIUS_M = 300.0
  */
 internal const val TERMINUS_MARK_RADIUS_M = 150.0
 
+/**
+ * Fronta v točně: vůz, který podle jízdního řádu stojí na výchozí / konečné (do [LAYOVER_RADIUS_M]), ale je od zastávky
+ * dál než [TERMINUS_MARK_RADIUS_M], je žlutý, když stojí do této vzdálenosti od jiného žlutého vozu (i řetězem).
+ */
+internal const val TERMINUS_QUEUE_GAP_M = 60.0
+
 /** Po plánovaném odjezdu se ještě chvíli ukazuje "odjíždí", než zdroj pohyb nahlásí. */
 internal const val LAYOVER_DEPART_GRACE_S = 60
 

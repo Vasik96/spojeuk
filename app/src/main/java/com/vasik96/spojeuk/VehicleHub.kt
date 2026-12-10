@@ -340,7 +340,7 @@ class VehicleHub(
         if (tt == null) return withQuickTrainLines(snap)
         if (enrichedStamp != snap.receivedMs || enrichedFor !== tt) {
             val batch = LineKinds.Batch()
-            enriched = snap.vehicles.map { withTerminus(TripEnricher.enrich(it, tt, batch), tt) }
+            enriched = withTerminus(snap.vehicles.map { TripEnricher.enrich(it, tt, batch) }, tt)
             LineKinds.applyBatch(batch)
             enrichedStamp = snap.receivedMs
             enrichedFor = tt
@@ -348,11 +348,33 @@ class VehicleHub(
         return enriched
     }
 
-    /** Označí vůz stojící v točně podle přiřazeného spoje (čas se posouvá, takže se počítá s každou dávkou). */
-    private fun withTerminus(v: Vehicle, tt: Timetable): Vehicle {
-        if (v.tid == 0 || v.state == 255) return v
-        val l = runCatching { timetableLayover(v, tt, v.tid, radiusM = TERMINUS_MARK_RADIUS_M) }.getOrNull() ?: return v
-        return if (l.kind == Layover.Kind.AT_START || l.kind == Layover.Kind.AT_END) v.copy(atTerminus = true) else v
+    /**
+     * Označí vozy stojící v točně podle přiřazeného spoje (čas se posouvá, takže se počítá s každou dávkou): přímo
+     * u zastávky ([TERMINUS_MARK_RADIUS_M]), nebo dál v točně ([LAYOVER_RADIUS_M]), když stojí ve frontě za jiným
+     * žlutým vozem ([TERMINUS_QUEUE_GAP_M], i řetězem).
+     */
+    private fun withTerminus(vs: List<Vehicle>, tt: Timetable): List<Vehicle> {
+        fun atTerminus(v: Vehicle, radius: Double): Boolean {
+            if (v.tid == 0 || v.state == 255) return false
+            val l = runCatching { timetableLayover(v, tt, v.tid, radiusM = radius) }.getOrNull() ?: return false
+            return l.kind == Layover.Kind.AT_START || l.kind == Layover.Kind.AT_END
+        }
+        val marked = BooleanArray(vs.size) { atTerminus(vs[it], TERMINUS_MARK_RADIUS_M) }
+        if (marked.none { it }) return vs
+        val queue = vs.indices.filter { !marked[it] && atTerminus(vs[it], LAYOVER_RADIUS_M) }.toMutableList()
+        var changed = true
+        while (changed && queue.isNotEmpty()) {
+            changed = false
+            val it = queue.iterator()
+            while (it.hasNext()) {
+                val i = it.next()
+                val v = vs[i]
+                if (vs.indices.any { j -> marked[j] && Geo.distanceM(v.lat, v.lng, vs[j].lat, vs[j].lng) <= TERMINUS_QUEUE_GAP_M }) {
+                    marked[i] = true; it.remove(); changed = true
+                }
+            }
+        }
+        return vs.mapIndexed { i, v -> if (marked[i]) v.copy(atTerminus = true) else v }
     }
 
     private fun withQuickTrainLines(snap: ApiSnapshot): List<Vehicle> {
