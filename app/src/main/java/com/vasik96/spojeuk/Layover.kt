@@ -12,6 +12,7 @@ internal fun detectLayover(
     firstDep: Int, firstLat: Double, firstLng: Double, firstName: String?,
     lastArr: Int, lastLat: Double, lastLng: Double, lastName: String?,
     dayShift: Boolean,
+    radiusM: Double = LAYOVER_RADIUS_M,
 ): Layover? {
     if (firstDep < 0 || v.ageSec() > 180) return null
     val nowDt = nowPrague()
@@ -19,7 +20,7 @@ internal fun detectLayover(
     val lateSec = v.delay.coerceAtLeast(0) * 60
     val departSec = firstDep + lateSec
     fun near(lat: Double, lng: Double) =
-        (lat != 0.0 || lng != 0.0) && Geo.distanceM(v.lat, v.lng, lat, lng) <= LAYOVER_RADIUS_M
+        (lat != 0.0 || lng != 0.0) && Geo.distanceM(v.lat, v.lng, lat, lng) <= radiusM
     // ještě nevyjel (+ krátká rezerva: zdroj odjezd hlásí s pár desítkami sekund zpoždění)
     if (nowSec < departSec + LAYOVER_DEPART_GRACE_S) {
         val baseDay = nowDt.toLocalDate().minusDays(if (dayShift) 1 else 0)
@@ -42,7 +43,10 @@ internal fun detectLayover(
  * Stání v točně podle spoje [tid] z jízdního řádu ([times] = jeho časy, když už je volající má). Levné (časy spoje jsou
  * v cache), volá se i pro všechny vozy na mapě po každé dávce poloh.
  */
-internal fun timetableLayover(v: Vehicle, tt: Timetable, tid: Int, times: TripTimes? = null, finalName: String? = null): Layover? {
+internal fun timetableLayover(
+    v: Vehicle, tt: Timetable, tid: Int, times: TripTimes? = null, finalName: String? = null,
+    radiusM: Double = LAYOVER_RADIUS_M,
+): Layover? {
     val trip = tt.trips[tid] ?: return null
     val tm = times ?: tt.tripTimes(tid) ?: return null
     if (tm.stops.isEmpty()) return null
@@ -57,11 +61,18 @@ internal fun timetableLayover(v: Vehicle, tt: Timetable, tid: Int, times: TripTi
         lastArr = tm.arr.lastOrNull() ?: -1, lastLat = sN?.lat ?: 0.0, lastLng = sN?.lng ?: 0.0,
         lastName = finalName ?: sN?.name?.let { prettyName(it) },
         dayShift = rel >= 86400,
+        radiusM = radiusM,
     )
 }
 
 /** Jak daleko od výchozí / konečné zastávky ještě vůz "stojí v točně" (točny a nádraží bývají rozlehlé). */
 internal const val LAYOVER_RADIUS_M = 300.0
+
+/**
+ * Žlutý obrys štítku na mapě jen u vozu přímo na výchozí / konečné zastávce: širší [LAYOVER_RADIUS_M] (karta v detailu)
+ * by označil i vůz, který k zastávce teprve přijíždí nebo z ní už odjel.
+ */
+internal const val TERMINUS_MARK_RADIUS_M = 100.0
 
 /** Po plánovaném odjezdu se ještě chvíli ukazuje "odjíždí", než zdroj pohyb nahlásí. */
 internal const val LAYOVER_DEPART_GRACE_S = 60

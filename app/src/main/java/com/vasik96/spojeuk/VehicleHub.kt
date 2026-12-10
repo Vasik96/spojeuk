@@ -351,7 +351,7 @@ class VehicleHub(
     /** Označí vůz stojící v točně podle přiřazeného spoje (čas se posouvá, takže se počítá s každou dávkou). */
     private fun withTerminus(v: Vehicle, tt: Timetable): Vehicle {
         if (v.tid == 0 || v.state == 255) return v
-        val l = runCatching { timetableLayover(v, tt, v.tid) }.getOrNull() ?: return v
+        val l = runCatching { timetableLayover(v, tt, v.tid, radiusM = TERMINUS_MARK_RADIUS_M) }.getOrNull() ?: return v
         return if (l.kind == Layover.Kind.AT_START || l.kind == Layover.Kind.AT_END) v.copy(atTerminus = true) else v
     }
 
