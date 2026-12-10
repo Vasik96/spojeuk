@@ -72,7 +72,7 @@ internal const val LAYOVER_RADIUS_M = 300.0
  * Žlutý obrys štítku na mapě jen u vozu přímo na výchozí / konečné zastávce: širší [LAYOVER_RADIUS_M] (karta v detailu)
  * by označil i vůz, který k zastávce teprve přijíždí nebo z ní už odjel.
  */
-internal const val TERMINUS_MARK_RADIUS_M = 100.0
+internal const val TERMINUS_MARK_RADIUS_M = 150.0
 
 /** Po plánovaném odjezdu se ještě chvíli ukazuje "odjíždí", než zdroj pohyb nahlásí. */
 internal const val LAYOVER_DEPART_GRACE_S = 60
