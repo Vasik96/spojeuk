@@ -32,8 +32,18 @@ internal fun detectLayover(
             else -> null
         }
     }
+    // odjezd už měl být, ale vůz pořád stojí na výchozí (zdroj zpoždění před odjezdem nehlásí); vůz, který už jede
+    // po trase, z toho vyřadí departedAlong
+    if (nowSec < departSec + LAYOVER_LATE_START_S && near(firstLat, firstLng)) {
+        val baseDay = nowDt.toLocalDate().minusDays(if (dayShift) 1 else 0)
+        val departAtMs = baseDay.atStartOfDay(PRAGUE_ZONE).toInstant().toEpochMilli() + departSec * 1000L
+        return Layover(Layover.Kind.AT_START, firstName, departAtMs)
+    }
     val plannedNow = nowSec - v.delay * 60
-    if (lastArr >= 0 && plannedNow >= lastArr && near(lastLat, lastLng)) {
+    // na konečnou dojel i o chvíli dřív, než říká jízdní řád se zpožděním (zdroj zpoždění zaokrouhluje); u okružních
+    // spojů (výchozí = konečná) až v druhé polovině jízdy, ne hned po odjezdu
+    val endFrom = maxOf(lastArr - LAYOVER_END_EARLY_S, (firstDep + lastArr) / 2)
+    if (lastArr >= 0 && plannedNow >= endFrom && near(lastLat, lastLng)) {
         return Layover(Layover.Kind.AT_END, lastName, null)
     }
     return null
@@ -132,8 +142,17 @@ internal const val TERMINUS_MARK_RADIUS_M = 150.0
  */
 internal const val TERMINUS_QUEUE_GAP_M = 60.0
 
+/** Vůz, který se tak dlouho nepohnul, stojí: u žlutého vozu je žlutý, i když ho jízdní řád v točně nemá. */
+internal const val TERMINUS_STILL_MS = 60_000L
+
 /** Po plánovaném odjezdu se ještě chvíli ukazuje "odjíždí", než zdroj pohyb nahlásí. */
 internal const val LAYOVER_DEPART_GRACE_S = 60
+
+/** Jak dlouho po plánovaném odjezdu vůz stojící na výchozí zastávce ještě „čeká na odjezd“. */
+internal const val LAYOVER_LATE_START_S = 5 * 60
+
+/** O kolik dřív než podle jízdního řádu (se zpožděním) se vůz u konečné už bere jako dojetý. */
+internal const val LAYOVER_END_EARLY_S = 3 * 60
 
 /** Nejvýš jak dlouho před odjezdem se ukáže "spoj ještě nevyjel", když vůz na výchozí zastávce není. */
 internal const val LAYOVER_MAX_LEAD_S = 30 * 60

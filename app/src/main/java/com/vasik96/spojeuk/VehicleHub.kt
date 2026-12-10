@@ -365,7 +365,10 @@ class VehicleHub(
         }
         val marked = BooleanArray(vs.size) { atTerminus(vs[it], TERMINUS_MARK_RADIUS_M) }
         if (marked.none { it }) return vs
-        val queue = vs.indices.filter { !marked[it] && atTerminus(vs[it], LAYOVER_RADIUS_M) }.toMutableList()
+        // ve frontě: v točně podle jízdního řádu, nebo prostě stojí (spoj z JŘ nesedí: přiřazený další spoj, jiný čas)
+        val nowMs = System.currentTimeMillis()
+        fun still(v: Vehicle) = v.state != 255 && (v.movedAtMs == 0L || nowMs - v.movedAtMs > TERMINUS_STILL_MS)
+        val queue = vs.indices.filter { !marked[it] && (still(vs[it]) || atTerminus(vs[it], LAYOVER_RADIUS_M)) }.toMutableList()
         var changed = true
         while (changed && queue.isNotEmpty()) {
             changed = false
