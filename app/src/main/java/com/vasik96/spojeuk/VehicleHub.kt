@@ -63,6 +63,7 @@ class HeadingTracker(private val minMoveM: Double = 20.0) {
         var heading: Double? = null
         var trail: Pair<Double, Double>? = null
         var seenMs = 0L
+        var movedMs = 0L
     }
 
     private val states = HashMap<String, State>()
@@ -87,6 +88,7 @@ class HeadingTracker(private val minMoveM: Double = 20.0) {
         }
         val tail = st.pts.lastOrNull()
         if (tail == null || Geo.distanceM(tail.first, tail.second, v.lat, v.lng) >= STEP_M) {
+            if (tail != null) st.movedMs = nowMs
             st.pts.add(here)
             if (st.pts.size > MAX_POINTS) st.pts.removeAt(0)
         }
@@ -102,7 +104,9 @@ class HeadingTracker(private val minMoveM: Double = 20.0) {
 
         val own = if (v.source == SourceIds.DPMUL) null else v.heading?.takeIf { it != 0.0 }
         val h = own ?: st.heading
-        return if (h != v.heading || st.trail != v.trail) v.copy(heading = h, trail = st.trail) else v
+        return if (h != v.heading || st.trail != v.trail || st.movedMs != v.movedAtMs) {
+            v.copy(heading = h, trail = st.trail, movedAtMs = st.movedMs)
+        } else v
     }
 
     private companion object {

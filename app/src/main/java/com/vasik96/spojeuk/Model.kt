@@ -211,6 +211,8 @@ data class Vehicle(
      * směru jízdy po trase spoje (nezávisle na zatáčkách) tam, kde zdroj azimut nedává (DPMÚL).
      */
     val trail: Pair<Double, Double>? = null,
+    /** Kdy se vůz naposledy posunul (aspoň pár metrů), z [HeadingTracker]; 0 = neznámo. */
+    val movedAtMs: Long = 0L,
 ) {
     init {
         if (id == 200 && (source == "duk" || source == "dpmul")) {
