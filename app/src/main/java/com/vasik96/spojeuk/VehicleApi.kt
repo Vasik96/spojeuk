@@ -180,10 +180,14 @@ class VehicleApi(private val url: String = API_VEHICLES_URL) {
         dns.invalidate()
     }
 
-    /** Klient pro záložní pokusy: vlastní pool spojení, ať se nepoužije stejné (možná zaseknuté) HTTP/2 spojení. */
-    private val hedgeClient by lazy {
-        client.newBuilder().connectionPool(ConnectionPool(2, 1, TimeUnit.MINUTES)).build()
-    }
+    /**
+     * Klient pro jeden záložní pokus: pokaždé vlastní (prázdný) pool, takže pokus vždy naváže nové spojení. Dřív měly
+     * záložní pokusy jeden společný pool: po uspání v něm leželo mrtvé HTTP/2 spojení z minula (keep-alive poolu běží
+     * na monotónních hodinách, které ve spánku stojí) a druhý i třetí pokus se na něj přimultiplexovaly => až 15 s
+     * bez poloh po návratu do appky.
+     */
+    private fun freshClient(): OkHttpClient =
+        client.newBuilder().connectionPool(ConnectionPool(1, 15, TimeUnit.SECONDS)).build()
 
     /**
      * Blokující dotaz (volat z IO). Vyhodí výjimku při chybě sítě / HTTP / JSON.
@@ -208,7 +212,7 @@ class VehicleApi(private val url: String = API_VEHICLES_URL) {
         val t0 = SystemClock.elapsedRealtime()
 
         fun launch() {
-            val c = if (started == 0) client else hedgeClient
+            val c = if (started == 0) client else freshClient()
             val call = c.newCall(request)
             started++
             calls.add(call)
@@ -259,6 +263,8 @@ class VehicleApi(private val url: String = API_VEHICLES_URL) {
             throw e
         } finally {
             calls.forEach { runCatching { it.cancel() } }
+            // první pokus nestihl odpovědět: jeho (pooled) spojení je podezřelé, další polling by na něm znovu čekal
+            if (started > 1) client.connectionPool.evictAll()
         }
     }
 

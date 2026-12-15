@@ -51,7 +51,15 @@ class SpojeApplication : Application() {
                     validated = false
                 }
 
+                // Na pozadí (Doze, úsporný režim, zmražená appka) systém appce síť zablokuje a po návratu ji odblokuje
+                // až s prodlevou: dotaz po návratu může selhat dřív, než se síť pustí. Hned po odblokování znovu.
+                override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                    if (wasBlocked && !blocked) repo.onNetworkAvailable()
+                    wasBlocked = blocked
+                }
+
                 @Volatile private var validated = false
+                @Volatile private var wasBlocked = false
             })
         }
     }

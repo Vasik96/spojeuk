@@ -250,6 +250,9 @@ class VehicleHub(
             // dlouho žádný dotaz (appka byla na pozadí): starší selhání se do výpadku nepočítá, ať první selhání po
             // návratu mapu nevyprázdní
             if (lastAttemptMs > 0 && t - lastAttemptMs > FAIL_STREAK_GAP_MS) failingSinceMs = 0L
+            // po pauze (pozadí, uspaný telefon) jsou pooled spojení skoro jistě mrtvá (NAT / server je zavřel, proces
+            // byl zmražený) a dotaz by na nich visel až do záložního pokusu / timeoutu; nové spojení stojí jen handshake
+            if (lastAttemptMs > 0 && t - lastAttemptMs > IDLE_RESET_MS) api.resetConnections()
             try {
                 val raw = withContext(Dispatchers.IO) { api.fetch() }
                 // směry tisíců vozů mimo hlavní vlákno
@@ -443,6 +446,8 @@ class VehicleHub(
         const val FAIL_GRACE_MS = 15_000L
         /** Mezera mezi dotazy, po které se dosavadní řada selhání nepočítá (polling stál, appka na pozadí). */
         const val FAIL_STREAK_GAP_MS = 20_000L
+        /** Mezera mezi dotazy (polling běží po ~6 s), po které se pooled spojení před dalším dotazem zahodí. */
+        const val IDLE_RESET_MS = 20_000L
 
         /** Názvy známých zdrojů, jen než přijde první odpověď serveru (seznam zdrojů je ze serveru). */
         val SOURCE_NAMES = linkedMapOf(
