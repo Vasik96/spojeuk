@@ -220,15 +220,29 @@ class VehicleMotionTest {
     }
 
     @Test
-    fun withoutPredictionMoveTakesOneSecondAndEases() {
+    fun withoutPredictionLongMoveTakesLongerAndEases() {
         val m = motion(north(100.0))
         advance(6_000)
         m.onFix(north(600.0).latitude, north(600.0).longitude, wallNow, predict = false)
         m.positionAt(now)   // snímek hned po fixu: animace začíná prvním snímkem
-        val lats = run(m, 1_000)
+        val lats = run(m, 1_600)   // 500 m: 1,5 s
         assertEquals(north(600.0).latitude, lats.last(), 1e-9)
         // plynulý rozjezd: první desetina vteřiny ujede méně než desetinu dráhy
         assertTrue(meters(north(100.0).latitude, lats.first()) < 50.0)
+    }
+
+    @Test
+    fun afterLongGapFarAlongRouteCatchesUpOnFirstFix() {
+        val m = motion(north(100.0))
+        m.setRoute(route())
+        advance(6_000)
+        fix(m, north(150.0))
+        run(m, 3_000)
+        advance(60_000)                           // pozadí: vůz mezitím ujel dál, než sahá okno postupu
+        fix(m, north(800.0))
+        val lats = run(m, 3_100)
+        val end = meters(north(0.0).latitude, lats.last())
+        assertTrue("hned první fix po pauze dovede vůz k nové poloze ($end m)", end > 750.0)
     }
 
     @Test

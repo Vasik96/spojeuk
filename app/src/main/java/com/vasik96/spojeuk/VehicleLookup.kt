@@ -41,6 +41,15 @@ internal fun distanceMeters(a: LatLng, b: LatLng): Float {
 /** Metro (PID) žádné živé polohy nemá, na mapě se tedy nikdy neukáže. */
 internal fun isMetroLine(line: String): Boolean = line.trim().uppercase() in setOf("A", "B", "C")
 
+/** Vůz má podle přesného ID jiný spoj než [ref]. */
+internal fun pairedWithOtherTrip(v: Vehicle, ref: TripRef): Boolean {
+    if (v.tripMatch != TripMatch.EXACT) return false
+    val hasKey = ref.cis.isNotBlank() && ref.trip.isNotBlank()
+    if (!hasKey && ref.tid == 0) return false   // spoj bez ID: není s čím porovnat
+    val same = (hasKey && v.cis == ref.cis && v.trip == ref.trip) || (ref.tid != 0 && v.tid == ref.tid)
+    return !same
+}
+
 /** Najde na mapě vůz, který jede spoj [ref]. */
 internal fun findVehicle(list: List<Vehicle>, ref: TripRef, route: List<LatLng>): VehicleMatch? {
     val live = list.filter { it.state != 255 }
@@ -89,6 +98,8 @@ internal fun findVehicle(list: List<Vehicle>, ref: TripRef, route: List<LatLng>)
     var bestGap = Float.MAX_VALUE
     for (v in live) {
         if (v.line != ref.line) continue
+        // vůz spárovaný přesným ID s jiným spojem (jiný čas) není odhad pro tento
+        if (pairedWithOtherTrip(v, ref)) continue
         val p = LatLng(v.lat, v.lng)
         val idx = route.indices.minByOrNull { distanceMeters(p, route[it]) } ?: continue
         if (distanceMeters(p, route[idx]) > MAX_ROUTE_OFFSET_M) continue

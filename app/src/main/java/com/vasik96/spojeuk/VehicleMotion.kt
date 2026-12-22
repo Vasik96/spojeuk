@@ -338,8 +338,18 @@ private const val FAST_ANIM_DURATION_MS = 1_000.0
 /** Plynulý rozjezd i dojezd (smoothstep) místo konstantní rychlosti s trhnutím na začátku a konci. */
 private fun ease(f: Double) = f * f * (3 - 2 * f)
 
-/** Skok delší než tohle není jízda (výměna vozu za jiný, chyba zdroje): bez animace. */
-private const val TELEPORT_M = 3_000.0
+/** Posun do tolika metrů se vždy animuje; delší není jízda (výměna vozu za jiný, chyba zdroje): skok. */
+internal const val TELEPORT_M = 1_500.0
+
+/** Delší přesun trvá déle (1 s do 150 m, až 3 s), jinak by 500+ m za vteřinu vypadalo jako teleport. */
+private fun catchUpMs(meters: Double) =
+    (FAST_ANIM_DURATION_MS + (meters - 150.0) * 1.5).coerceIn(FAST_ANIM_DURATION_MS, 3_000.0)
+
+/** Fix takhle daleko od vykresleného vozu mimo okno trasy není šum GPS: trasa se opustí hned. */
+private const val LOST_ROUTE_M = 250.0
+
+/** Po takové mezeře mezi pozorováními (návrat z pozadí) neplatí krátké okno postupu po trase. */
+private const val LONG_GAP_S = 25.0
 
 /**
  * O kolik sekund jízdy smí predikce předběhnout poslední ověřenou polohu (pak vůz počká na další fix): nejméně
@@ -355,12 +365,9 @@ private const val MAX_PREDICT_DATA_AGE_S = 45.0
 /** Za jak dlouho (s) dorovná vykreslená poloha rozdíl oproti predikci. */
 private const val RESPONSE_S = 3.0
 
-/** Přesun vykreslené polohy na realtime polohu (vstup na trasu, velká oprava dopředu i zpět): vždy přesně 1 s. */
-private const val GLIDE_MS = 1_000.0
-
 /**
  * Predikce se rozešla s realtime polohou víc než o tohle (a víc než [RESYNC_S] jízdy): místo dohánění /
- * čekání (u velkého rozdílu klidně desítky sekund) se vůz za [GLIDE_MS] přenese na správné místo, dopředu i zpět.
+ * čekání (u velkého rozdílu klidně desítky sekund) se vůz za [catchUpMs] přenese na správné místo, dopředu i zpět.
  */
 private const val RESYNC_M = 50.0
 private const val RESYNC_S = 4.0
@@ -504,6 +511,7 @@ internal class VehicleMotion(
     private var gliding = false
     private var glideFrom = shown
     private var glideT0 = 0L
+    private var glideMs = FAST_ANIM_DURATION_MS
 
     private val vMaxAbs = if (isTrain) 45.0 else 22.0
     private val accel = if (isTrain) 0.8 else 1.5
@@ -528,6 +536,7 @@ internal class VehicleMotion(
 
     private fun startGlide(@Suppress("UNUSED_PARAMETER") now: Long) {
         glideFrom = shown
+        glideMs = catchUpMs(route?.let { haversineMeters(shown, it.pointAt(sDisp)) } ?: 0.0)
         glideT0 = NOT_STARTED   // začne prvním snímkem, viz [planLinear]
         gliding = true
     }
@@ -633,7 +642,7 @@ internal class VehicleMotion(
         val r = route
         if (!predict) {
             if (onRoute) leaveRoute(now)
-            planLinear(shown, np, now, FAST_ANIM_DURATION_MS, ease = true)
+            planLinear(shown, np, now, catchUpMs(haversineMeters(shown, np)), ease = true)
             return true
         }
 
@@ -643,13 +652,16 @@ internal class VehicleMotion(
         }
         lastAgeS = ageS
 
+        // po dlouhé mezeře mohl vůz ujet víc, než kam sahá okno postupu: hledat jako po výpadku (od poslední polohy dál)
+        val longGap = onRoute && dtObsS > LONG_GAP_S
         val proj = r?.project(
             p = np,
-            nearS = if (onRoute) sFix else null,
+            nearS = if (onRoute && !longGap) sFix else null,
+            hintS = if (longGap) sFix else null,
             heading = heading,
             moveVec = moveVec,
             isTrain = isTrain,
-            dtSec = dtObsS.coerceIn(1.0, 30.0),
+            dtSec = dtObsS.coerceIn(1.0, if (longGap) 120.0 else 30.0),
             expectedSpeed = if (vEst > 0.5) vEst else if (isTrain) 15.0 else 7.0,
         )
 
@@ -666,7 +678,7 @@ internal class VehicleMotion(
                 (proj.s <= 40.0 || proj.s >= r.totalMeters - 40.0)
 
         if (proj == null || !dirOk || parkedAtTerminus) {
-            if (onRoute && proj == null && missed < 2) {
+            if (onRoute && proj == null && missed < 2 && haversineMeters(shown, np) < LOST_ROUTE_M) {
                 // jeden dva fixy mimo trasu (šum GPS): zůstává se na trase, predikce dojede na horizont a počká
                 missed++
                 return true
@@ -677,7 +689,7 @@ internal class VehicleMotion(
             // nejel) nebo parkování na konečné za 1 s
             val dur = intervalMs.coerceIn(2_500.0, 9_000.0)
             val jump = parkedAtTerminus || haversineMeters(shown, np) / (dur / 1000.0) > vMaxAbs
-            if (jump) planLinear(shown, np, now, FAST_ANIM_DURATION_MS, ease = true)
+            if (jump) planLinear(shown, np, now, catchUpMs(haversineMeters(shown, np)), ease = true)
             else planLinear(shown, np, now, dur)
             return true
         }
@@ -691,7 +703,7 @@ internal class VehicleMotion(
             val vInst = when {
                 moveDist < 6.0 && moveDist / dtObsS.coerceAtLeast(1.0) < 1.5 -> 0.0   // stojí
                 ds <= 0.0 -> 0.0
-                else -> (ds / dtObsS.coerceIn(1.0, 60.0)).coerceAtMost(vMaxAbs)
+                else -> (ds / dtObsS.coerceIn(1.0, 600.0)).coerceAtMost(vMaxAbs)
             }
             vEst = if (vInst == 0.0) 0.0 else if (vEst < 0.5) vInst else vEst * 0.4 + vInst * 0.6
         } else {
@@ -776,7 +788,7 @@ internal class VehicleMotion(
         var pos = r.pointAt(sDisp)
         if (gliding) {
             if (glideT0 == NOT_STARTED) glideT0 = now
-            val f = ((now - glideT0) / GLIDE_MS).coerceIn(0.0, 1.0)
+            val f = ((now - glideT0) / glideMs).coerceIn(0.0, 1.0)
             pos = lerpLatLng(glideFrom, pos, ease(f))
             if (f >= 1.0) gliding = false
         }

@@ -83,8 +83,8 @@ class MotionHubTest {
         hub.onStop()
         now += 120_000
         hub.onStart()
-        batch(1_500.0)                                 // 1,5 km: 1 s animace by nebyla jízda
-        assertEquals(1_500.0, frames(33), 0.5)
+        batch(1_600.0)                                 // přes 1,5 km: skok
+        assertEquals(1_600.0, frames(33), 0.5)
     }
 
     @Test
@@ -106,7 +106,9 @@ class MotionHubTest {
         // bez pozadí: mapa (záložka) byla zavřená a polohy se neobnovovaly => vozy se objevují znovu, skočit
         batch(0.0)
         frames(1_000)
+        hub.active = false
         now += 60_000
+        hub.active = true
         batch(150.0)
         assertEquals(150.0, frames(33), 0.5)
     }
@@ -131,8 +133,8 @@ class MotionHubTest {
         batch(0.0)                                     // přepočet staré odpovědi (dotaz selhal): nic nového
         frames(33)
         now += 2_500
-        batch(1_500.0)                                 // skutečná nová poloha 1,5 km dál: skok, ne přelet
-        assertEquals(1_500.0, frames(33), 0.5)
+        batch(1_600.0)                                 // skutečná nová poloha přes 1,5 km dál: skok, ne přelet
+        assertEquals(1_600.0, frames(33), 0.5)
     }
 
     @Test
@@ -146,6 +148,17 @@ class MotionHubTest {
         val first = frames(33)
         assertTrue("rozjezd animací, ne skok ($first m)", first < 20.0)
         assertEquals(150.0, frames(1_100), 0.5)
+    }
+
+    @Test
+    fun moveUpToLimitIsAnimated() {
+        batch(0.0)
+        frames(1_000)
+        now += 60_000                                  // výpadek na otevřené mapě
+        batch(1_400.0)
+        val first = frames(33)
+        assertTrue("animace, ne skok ($first m)", first < 100.0)
+        assertEquals(1_400.0, frames(3_100), 0.5)
     }
 
     @Test

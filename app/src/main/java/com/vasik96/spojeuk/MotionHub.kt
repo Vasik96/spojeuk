@@ -69,6 +69,13 @@ internal class MotionHub(
      * (po otevření mapy se stejně znovu objevují).
      */
     var active = true
+        set(value) {
+            field = value
+            if (!value) hiddenSinceUpdate = true
+        }
+
+    /** Mapa byla od poslední dávky zavřená (jiná záložka). */
+    private var hiddenSinceUpdate = false
 
     /**
      * Vozy, které na chvíli vypadly z dat (jedna dvě odpovědi bez nich: stáří polohy, výpadek zdroje). Když se do
@@ -121,13 +128,14 @@ internal class MotionHub(
     fun update(list: List<Pair<String, Vehicle>>, followRoads: Boolean) {
         val alive = HashSet<String>(list.size * 2)
         val now = elapsed()
-        // Dlouho žádná dávka, i když byla appka vidět = mapa (záložka) byla zavřená a polohy se neobnovovaly. Zobrazené
-        // polohy jsou zastaralé a vozy se stejně znovu objevují => skočit. Pomalé zdroje na otevřené mapě se animují dál.
+        // Mapa (záložka) byla zavřená a polohy se dlouho neobnovovaly: zobrazené polohy jsou zastaralé a vozy se stejně
+        // znovu objevují => skočit. Na otevřené mapě (pomalý zdroj, výpadek) se animuje dál.
         val gap = if (lastUpdateAt > 0) now - lastUpdateAt else 0L
-        val snapAll = lastUpdateAt > 0 && gap - pausedSinceUpdate > STALE_BATCH_MS
+        val snapAll = lastUpdateAt > 0 && hiddenSinceUpdate && gap - pausedSinceUpdate > STALE_BATCH_MS
+        hiddenSinceUpdate = !active
         // Dlouho žádná dávka jen kvůli pozadí (minimalizace, zamčený telefon): mapa je pořád ta samá a vůz, na který
         // se uživatel díval, má k nové poloze dojet animací. Skočí jen vozy mimo záběr a ty, které ujely moc daleko
-        // (1 s animace přes půl města by nebyla jízda).
+        // (animace přes půl města by nebyla jízda).
         val longAway = lastUpdateAt > 0 && gap > STALE_BATCH_MS
         val view = lastView
         val prevUpdateAt = lastUpdateAt
@@ -272,7 +280,7 @@ internal class MotionHub(
         /** Mezera mezi dávkami vozidel, po které se zobrazené polohy berou jako zastaralé (běžně chodí po ~6 s). */
         const val STALE_BATCH_MS = 45_000L
         /** Po delší pauze (pozadí) se do nové polohy animuje jen vůz, který se posunul nejvýš o tolik; dál skočí. */
-        const val STALE_ANIMATE_MAX_M = 600.0
+        const val STALE_ANIMATE_MAX_M = TELEPORT_M
         const val OFFSCREEN_TICK_MS = 1000L
         const val GRACE_MS = 90_000L
         /** Dál se vůz za [GRACE_MS] reálně nedostane; větší skok = jiný vůz pod stejným klíčem, nenavazovat. */

@@ -251,6 +251,23 @@ internal fun MapScreen(modifier: Modifier = Modifier, appState: SpojeAppState, a
         hasLocationPermission = p[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
                 p[Manifest.permission.ACCESS_COARSE_LOCATION] == true
     }
+    val myLocation = rememberMyLocation(active && hasLocationPermission)
+    // Google mapě se poloha podává z našeho zdroje místo jejího vlastního. Stav se čte jen v efektu, ať nový fix
+    // každou vteřinu nepřekresluje celou obrazovku.
+    val googleLocationListener = remember { arrayOfNulls<com.google.android.gms.maps.LocationSource.OnLocationChangedListener>(1) }
+    val googleLocationSource = remember {
+        object : com.google.android.gms.maps.LocationSource {
+            override fun activate(listener: com.google.android.gms.maps.LocationSource.OnLocationChangedListener) {
+                googleLocationListener[0] = listener
+                myLocation.value?.let(listener::onLocationChanged)
+            }
+            override fun deactivate() { googleLocationListener[0] = null }
+        }
+    }
+    LaunchedEffect(myLocation) {
+        androidx.compose.runtime.snapshotFlow { myLocation.value }
+            .collect { loc -> if (loc != null) googleLocationListener[0]?.onLocationChanged(loc) }
+    }
     LaunchedEffect(Unit) {
         if (!hasLocationPermission) permissionLauncher.launch(
             arrayOf(
@@ -560,6 +577,7 @@ internal fun MapScreen(modifier: Modifier = Modifier, appState: SpojeAppState, a
                 mapColorScheme = scheme,
                 onMapLoaded = { googleTilesLoaded = true },
                 properties = MapProperties(isMyLocationEnabled = googleTilesLoaded && hasLocationPermission),
+                locationSource = googleLocationSource,
                 uiSettings = MapUiSettings(
                     zoomControlsEnabled = false,
                     myLocationButtonEnabled = false,
@@ -660,6 +678,7 @@ internal fun MapScreen(modifier: Modifier = Modifier, appState: SpojeAppState, a
                     isMapReady = false
                 },
                 hasLocationPermission = hasLocationPermission,
+                myLocation = myLocation,
                 tertiaryColor = MaterialTheme.colorScheme.tertiary,
                 arrowColor = MaterialTheme.colorScheme.onBackground,
                 hub = hub,
@@ -917,11 +936,13 @@ internal fun MapScreen(modifier: Modifier = Modifier, appState: SpojeAppState, a
                     )
                 } else {
                     // cache + čerstvá poloha současně, první odpověď vyhrává (dřív jen cache => často stará poloha)
-                    requestFix(context, 60_000L) { loc ->
-                        if (loc != null) scope.launch {
-                            animateCameraTo(LatLng(loc.latitude, loc.longitude), 14f)
-                        }
+                    fun center(loc: android.location.Location) {
+                        scope.launch { animateCameraTo(LatLng(loc.latitude, loc.longitude), 14f) }
                     }
+                    // na tu samou polohu, kterou ukazuje modrý bod
+                    val known = myLocation.value
+                    if (known != null) center(known)
+                    else requestFix(context, 10_000L) { loc -> if (loc != null) center(loc) }
                 }
             },
             modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp)

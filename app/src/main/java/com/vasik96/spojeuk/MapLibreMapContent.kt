@@ -43,7 +43,6 @@ import kotlinx.coroutines.withContext
 import org.maplibre.android.camera.CameraPosition as MapLibreCameraPosition
 import org.maplibre.android.geometry.LatLng as MapLibreLatLng
 import org.maplibre.android.location.LocationComponentActivationOptions
-import org.maplibre.android.location.engine.LocationEngineRequest
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
@@ -157,6 +156,7 @@ internal fun MapLibreScreenContent(
     phase: Int,
     targetUid: String?,
     hasLocationPermission: Boolean,
+    myLocation: androidx.compose.runtime.State<android.location.Location?>,
     onMapReady: (MapLibreMap) -> Unit,
     onStyleLoaded: () -> Unit = {},
     tertiaryColor: Color,
@@ -517,13 +517,8 @@ internal fun MapLibreScreenContent(
             m.locationComponent.apply {
                 activateLocationComponent(
                     LocationComponentActivationOptions.builder(context, style)
-                        // rychlejší aktualizace modrého bodu (výchozí je ~1 s a nižší priorita)
-                        .locationEngineRequest(
-                            LocationEngineRequest.Builder(500L)
-                                .setFastestInterval(250L)
-                                .setPriority(LocationEngineRequest.PRIORITY_HIGH_ACCURACY)
-                                .build()
-                        )
+                        // výchozí zdroj MapLibre míchá GPS s "network" polohou a bod skáče; polohu dodává [rememberMyLocation]
+                        .useDefaultLocationEngine(false)
                         .locationComponentOptions(
                             org.maplibre.android.location.LocationComponentOptions.builder(context)
                                 .accuracyAnimationEnabled(false)
@@ -538,6 +533,15 @@ internal fun MapLibreScreenContent(
                 // => MapLibre překresloval celou mapu (v Praze tisíce štítků) i bez dotyku, render vlákno ~80 %
                 // a zoom se sekal. Pár snímků za vteřinu na otáčení šipky stačí.
                 setMaxAnimationFps(LOCATION_ANIMATION_FPS)
+            }
+        }
+    }
+
+    LaunchedEffect(map, styleVersion) {
+        val component = map?.locationComponent ?: return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { myLocation.value }.collect { location ->
+            if (location != null) runCatching {
+                if (component.isLocationComponentActivated) component.forceLocationUpdate(location)
             }
         }
     }
