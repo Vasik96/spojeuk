@@ -11,7 +11,7 @@
 
 ### 🌐 [Otevřít Spoje UK na webu](https://spojeuk.duckdns.org/)
 
-[Živá mapa autobusů](https://spojeuk.duckdns.org/mapa-autobusu/) · [MHD Ústí nad Labem](https://spojeuk.duckdns.org/mhd-usti-nad-labem/) · [Zdrojový kód webu](https://github.com/Vasik96/spojeuk-web)
+[Zdrojový kód webu](https://github.com/Vasik96/spojeuk-web)
 
 Hledání spojů funguje **offline** nad lokální databází jízdních řádů.
 Polohy autobusů se zobrazují **živě**, včetně zpoždění, a nemizí, když zdroj dat na chvíli vypadne.
