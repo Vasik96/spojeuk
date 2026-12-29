@@ -166,7 +166,7 @@ private suspend fun runVehicleLoop(
         val missing = layer.takeMissingLabels()
         if (missing.isNotEmpty()) {
             withContext(Dispatchers.Default) {
-                for (v in missing) prerenderMarker(context, mapLabelText(v), vehicleStyle(v), 0, lateMinutes(v), v.christmas, v.atTerminus)
+                for (v in missing) prerenderMarker(context, mapLabelText(v), markerStyle(v), 0, markerLate(v), v.christmas, markerTerminus(v))
             }
         }
     }

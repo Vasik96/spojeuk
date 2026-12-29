@@ -488,6 +488,18 @@ class SpojeAppState(
         settingsPrefs.getBoolean("predict_vehicle_positions", false)
     )
 
+    /** Zjednodušené markery vozů na mapě (vzhled ze starších verzí), ve výchozím stavu vypnuto. */
+    var simplifiedVehicleMarkers by mutableStateOf(
+        settingsPrefs.getBoolean("simplified_vehicle_markers", false).also { MarkerPrefs.simplified = it }
+    )
+        private set
+
+    fun updateSimplifiedVehicleMarkers(simplified: Boolean) {
+        simplifiedVehicleMarkers = simplified
+        MarkerPrefs.simplified = simplified
+        settingsPrefs.edit { putBoolean("simplified_vehicle_markers", simplified) }
+    }
+
     /** Druhy dopravy zobrazené na mapě (filtr v banneru mapy); pamatuje se. */
     internal var mapCategories by mutableStateOf(
         settingsPrefs.getStringSet("map_categories", null)

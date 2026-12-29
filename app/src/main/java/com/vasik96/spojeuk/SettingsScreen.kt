@@ -434,6 +434,13 @@ private fun SettingsMain(
             onCheckedChange = { appState.updateShowOnlyMapFilters(it) },
         )
         SettingSwitchCard(
+            icon = Icons.Default.DirectionsBus,
+            title = stringResource(R.string.settings_simple_markers),
+            description = stringResource(R.string.settings_simple_markers_desc),
+            checked = appState.simplifiedVehicleMarkers,
+            onCheckedChange = { appState.updateSimplifiedVehicleMarkers(it) },
+        )
+        SettingSwitchCard(
             icon = Icons.Default.Place,
             title = stringResource(R.string.settings_map_stops),
             description = stringResource(R.string.settings_map_stops_desc),

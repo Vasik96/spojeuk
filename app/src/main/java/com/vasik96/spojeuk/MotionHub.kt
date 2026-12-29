@@ -37,6 +37,40 @@ internal class MotionHub(
         var velLat = 0.0
         var velLng = 0.0
         var routeJob: Job? = null
+
+        // posun kreslené polohy (vlaky stálý v místě přes sebe, viz [TrainSlots]); model pohybu o něm neví
+        private var offLat = 0.0
+        private var offLng = 0.0
+        private var fromLat = 0.0
+        private var fromLng = 0.0
+        private var toLat = 0.0
+        private var toLng = 0.0
+        private var offStart = 0L
+
+        /** Vůz se na mapě právě objevuje: rovnou na svém místě. */
+        fun placeAt(lat: Double, lng: Double) {
+            offLat = lat; fromLat = lat; toLat = lat
+            offLng = lng; fromLng = lng; toLng = lng
+            pos = LatLng(vehicle.lat + lat, vehicle.lng + lng)
+        }
+
+        /** Vůz už na mapě je: na nové místo dojede plynule. */
+        fun moveTo(lat: Double, lng: Double, now: Long) {
+            if (lat == toLat && lng == toLng) return
+            fromLat = offLat; fromLng = offLng
+            toLat = lat; toLng = lng
+            offStart = now
+        }
+
+        fun shiftedPosition(now: Long): LatLng {
+            val p = motion.positionAt(now)
+            if (offLat != toLat || offLng != toLng) {
+                val f = ((now - offStart) / SLOT_MOVE_MS.toDouble()).coerceIn(0.0, 1.0)
+                offLat = if (f >= 1.0) toLat else fromLat + (toLat - fromLat) * f
+                offLng = if (f >= 1.0) toLng else fromLng + (toLng - fromLng) * f
+            }
+            return if (offLat == 0.0 && offLng == 0.0) p else LatLng(p.latitude + offLat, p.longitude + offLng)
+        }
     }
 
     private val entries = HashMap<String, Entry>()
@@ -125,7 +159,11 @@ internal class MotionHub(
      * Voláno při každé nové dávce vozidel. Každý nový fix se VŽDY odanimuje z aktuální pozice do nové (A -> B).
      * [followRoads] jen určuje, jestli se mezi A a B jede po trase spoje (silnici), nebo po přímce.
      */
-    fun update(list: List<Pair<String, Vehicle>>, followRoads: Boolean) {
+    fun update(
+        list: List<Pair<String, Vehicle>>,
+        followRoads: Boolean,
+        offsets: Map<String, Pair<Double, Double>> = emptyMap(),
+    ) {
         val alive = HashSet<String>(list.size * 2)
         val now = elapsed()
         // Mapa (záložka) byla zavřená a polohy se dlouho neobnovovaly: zobrazené polohy jsou zastaralé a vozy se stejně
@@ -146,8 +184,12 @@ internal class MotionHub(
         var anyNew = false
         for ((k, v) in list) {
             alive += k
+            val fresh = k !in entries
             val e = obtain(k, v, now)
             e.vehicle = v
+            val off = offsets[k]
+            if (fresh) e.placeAt(off?.first ?: 0.0, off?.second ?: 0.0)
+            else e.moveTo(off?.first ?: 0.0, off?.second ?: 0.0, now)
             // azimut z DPMÚL je směr k nejbližší zastávce vzdušnou čarou, ne směr jízdy: tam směr určí realtime pohyb
             val heading = if (v.source == SourceIds.DPMUL) null else v.heading?.takeIf { it != 0.0 }
             // Oživený vůz na mapě mezitím zmizel a teď se znovu objevuje (prolnutí): objevit ho rovnou na skutečném
@@ -237,7 +279,7 @@ internal class MotionHub(
             }
             val dt = now - e.lastTick
             e.lastTick = now
-            val p = e.motion.positionAt(now)
+            val p = e.shiftedPosition(now)
             // skok (snap / teleport) není jízda: s rychlostí skok/33 ms by overlay vůz pár snímků kreslil daleko za cílem
             val jumped = e.motion.takeJump()
             if (p != e.pos) {
@@ -258,7 +300,7 @@ internal class MotionHub(
         val e = entries[k] ?: return
         val dt = now - e.lastTick
         e.lastTick = now
-        val p = e.motion.positionAt(now)
+        val p = e.shiftedPosition(now)
         if (e.motion.takeJump()) { e.velLat = 0.0; e.velLng = 0.0 }
         else if (dt in 1..1_500) {
             e.velLat = (p.latitude - e.pos.latitude) / dt
@@ -277,6 +319,8 @@ internal class MotionHub(
 
     private companion object {
         const val MAX_LAUNCH = 12
+        /** Za jak dlouho vlak dojede na nové místo v řadě. */
+        const val SLOT_MOVE_MS = 1_000L
         /** Mezera mezi dávkami vozidel, po které se zobrazené polohy berou jako zastaralé (běžně chodí po ~6 s). */
         const val STALE_BATCH_MS = 45_000L
         /** Po delší pauze (pozadí) se do nové polohy animuje jen vůz, který se posunul nejvýš o tolik; dál skočí. */

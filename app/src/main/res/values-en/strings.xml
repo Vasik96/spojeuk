@@ -14,6 +14,8 @@
     <string name="settings_hide_others_desc">When showing the route of a trip or vehicle on the map, hides other vehicles if the vehicle was found.</string>
     <string name="settings_predict">Predict smooth vehicle movement</string>
     <string name="settings_predict_desc">Estimates smooth vehicle movement between data updates. If a vehicle stays still for 2 or more updates, it stays in place.</string>
+    <string name="settings_simple_markers">Simplified vehicle markers on the map</string>
+    <string name="settings_simple_markers_desc">The look from older versions: no direction arrow or green outline.</string>
     <string name="settings_compact_banner">Compact map banner</string>
     <string name="settings_compact_banner_desc">Shows only the vehicle type filter in the top map banner, without data sources and vehicle counts.</string>
     <string name="settings_section_data">Data and updates</string>

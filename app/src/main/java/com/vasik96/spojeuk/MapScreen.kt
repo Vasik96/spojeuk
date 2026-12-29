@@ -521,7 +521,11 @@ internal fun MapScreen(modifier: Modifier = Modifier, appState: SpojeAppState, a
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val predict = appState.predictVehiclePositions
-    LaunchedEffect(activeVehicles, predict) { hub.update(activeVehicles, predict) }
+    val trainSlots = remember(hub) { TrainSlots() }
+    LaunchedEffect(activeVehicles, predict) {
+        // vlaky stálý v místě přes sebe dostanou rovnou místa za sebou po trati (platí pro obě mapy)
+        hub.update(activeVehicles, predict, trainSlotOffsets(trainSlots, routes, activeVehicles))
+    }
 
     val systemDark = isSystemInDarkTheme()
     val appDark = when (appState.appTheme) {

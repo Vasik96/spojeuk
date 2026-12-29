@@ -305,34 +305,38 @@ internal class GoogleVehicleLayer(private val context: Context) {
     // Dřív se pro všech ~2 300 vozidel každých 33 ms znovu počítal styl (řetězcové operace), barva, zpoždění a skládal
     // se klíč štítku (nový řetězec) + hledal v cache: většina CPU hlavního vlákna na otevřené mapě.
     private var metaSrc: List<Pair<String, Vehicle>>? = null
+    private var metaSimple = false        // vzhled markerů, pro který jsou údaje spočítané
     private var mSorted: List<Pair<String, Vehicle>> = emptyList()
     private var mStyle = arrayOfNulls<VehicleStyle>(0)
     private var mColor = IntArray(0)
     private var mLate = IntArray(0)
     private var mKey = arrayOfNulls<String>(0)
+    private var mUnknown = BooleanArray(0)               // [mKey] je se žlutým obrysem kvůli neznámému směru
     private var mLabel = arrayOfNulls<Bitmap>(0)         // nalezená bitmapa štítku (fáze 0), null = ještě není
     /** Štítky z posledního snímku podle klíče vozu, jen po změně dávky (viz [updateVehicles]). */
     private val prevLabelByKey = HashMap<String, Bitmap>()
 
     private fun ensureMeta(list: List<Pair<String, Vehicle>>) {
-        if (list === metaSrc) return
+        if (list === metaSrc && metaSimple == MarkerPrefs.simplified) return
         metaSrc = list
+        metaSimple = MarkerPrefs.simplified
         trackAppearances(list)
         mSorted = if (list.any { it.second.christmas }) list.sortedBy { (_, v) -> if (v.christmas) 1 else 0 } else list
         val n = mSorted.size
         if (mStyle.size < n) {
             val sz = n + n / 4 + 16
-            mStyle = arrayOfNulls(sz); mColor = IntArray(sz); mLate = IntArray(sz); mKey = arrayOfNulls(sz); mLabel = arrayOfNulls(sz)
+            mStyle = arrayOfNulls(sz); mColor = IntArray(sz); mLate = IntArray(sz); mKey = arrayOfNulls(sz); mLabel = arrayOfNulls(sz); mUnknown = BooleanArray(sz)
         }
         for (i in 0 until n) {
             val v = mSorted[i].second
-            val style = vehicleStyle(v)
-            val late = lateMinutes(v)
+            val style = markerStyle(v)
+            val late = markerLate(v)
             mStyle[i] = style
             mColor[i] = vehicleFill(v, style)
             mLate[i] = late
-            mKey[i] = labelKey(mapLabelText(v), style, 0, late, v.christmas, v.atTerminus)
+            mKey[i] = labelKey(mapLabelText(v), style, 0, late, v.christmas, markerTerminus(v))
             mLabel[i] = null
+            mUnknown[i] = false
         }
         for (i in n until mStyle.size) { mStyle[i] = null; mKey[i] = null; mLabel[i] = null }
     }
@@ -404,7 +408,8 @@ internal class GoogleVehicleLayer(private val context: Context) {
             val key = mKey[i]!!
             cachedMarkerBitmap(key)?.let { mLabel[i] = it; return it }
             if (order) {
-                if (missingLabels.size < MAX_MISSING) missingLabels[key] = v
+                // kreslení na pozadí skládá klíč z vozu: žlutý kvůli neznámému směru se mu předá jako točna
+                if (missingLabels.size < MAX_MISSING) missingLabels[key] = if (mUnknown[i]) v.copy(atTerminus = true) else v
                 pending = true
             }
             return null
@@ -452,6 +457,14 @@ internal class GoogleVehicleLayer(private val context: Context) {
             color[n] = if (isHl) vehicleColor(style, phase) else mColor[idx]
             val lateMin = mLate[idx]
             late[n] = lateMin > 0
+            // neznámý směr (vůz bez šipky, typicky někde stojí a čeká): místo zeleného obrysu žlutý. Směr se mění
+            // i mezi dávkami (načtená trasa, pohyb), proto se klíč štítku hlídá tady.
+            val unknown = e != null && lateMin == 0 && !v.atTerminus && e.motion.dirE == 0.0 && e.motion.dirN == 0.0
+            if (unknown != mUnknown[idx]) {
+                mUnknown[idx] = unknown
+                mKey[idx] = labelKey(mapLabelText(v), style, 0, lateMin, v.christmas, unknown || markerTerminus(v))
+                mLabel[idx] = null
+            }
             christmas[n] = v.christmas
             lat[n] = la; lng[n] = lo; vehicles[n] = v
             val inView = view == null || view.contains(la, lo)
@@ -460,7 +473,7 @@ internal class GoogleVehicleLayer(private val context: Context) {
             var lb = when {
                 // zvýrazněné: pulzující štítek (jen pár variant, kreslí se hned); obyčejný štítek se objedná dopředu,
                 // ať je po skončení pulzu hned k dispozici (jinak by štítek na chvíli spadl na tečku)
-                isHl && !dot -> { labelOf(idx, v, order = true); markerBitmap(context, mapLabelText(v), style, phase, lateMin, v.christmas, v.atTerminus) }
+                isHl && !dot -> { labelOf(idx, v, order = true); markerBitmap(context, mapLabelText(v), style, phase, lateMin, v.christmas, unknown || markerTerminus(v)) }
                 isHl -> null
                 !dot -> labelOf(idx, v, order = inView)
                 else -> { if (prewarm && inView) labelOf(idx, v, order = true); null }

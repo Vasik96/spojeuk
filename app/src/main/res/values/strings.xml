@@ -17,6 +17,8 @@
     <string name="settings_predict_desc">Odhaduje plynulý pohyb vozidla mezi aktualizacemi dat. Pokud vůz 2 a více aktualizací stojí, zůstane stát na místě.</string>
     <string name="settings_compact_banner">Kompaktní banner mapy</string>
     <string name="settings_compact_banner_desc">Zobrazí v horním banneru mapy pouze filtr druhů dopravy, bez informací o zdrojích a počtu vozidel.</string>
+    <string name="settings_simple_markers">Zjednodušené markery vozů na mapě</string>
+    <string name="settings_simple_markers_desc">Vzhled ze starších verzí: bez šipky směru a zeleného obrysu.</string>
     <string name="settings_section_data">Data a aktualizace</string>
     <string name="settings_data_updates">Aktualizace dat</string>
     <string name="settings_data_updates_desc">Stahování jízdních řádů GTFS, tvarů tras (Shapes), živých dat a vyčištění cache tras OSRM.</string>
